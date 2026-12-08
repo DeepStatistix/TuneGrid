@@ -1,8 +1,10 @@
-# DesignLab: a Design of Experiments guide (prototype)
+# TuneGrid: a Design of Experiments guide (prototype)
 
 A browser tool that takes a researcher from their situation to a correct experimental layout.
 
-Open `index.html` in a browser. There is nothing to install, and it works offline.
+Try it online: https://deepstatistix.github.io/TuneGrid/
+
+Or open `index.html` in a browser. There is nothing to install, and it works offline.
 
 ## What it does
 
