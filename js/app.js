@@ -60,44 +60,115 @@
 
   // ---------- drawing ----------
   let drawings = 0;
-  const ICONS = {
+  let view = 'picture'; // 'picture' is the drawn scene, 'plan' the ink-saving version
+
+  // Every unit gets the same plant or vessel, so the picture never suggests a result.
+  const ART = {
+    field: {
+      ground: '#4f7a3a', unit: '#7a5233', word: 'field',
+      symbol: '<path d="M0 8V-2M0 1C-1-5-6-7-10-6C-10-1-6 2 0 1M0-2C1-8 6-11 10-10C10-5 6-1 0-2" fill="#6fcf5a" stroke="#2f7d32" stroke-width="1.2" stroke-linejoin="round"/>',
+      draw: (x, y, w, h, use) => {
+        const rows = h > 80 ? 2 : 1, furrows = h > 80 ? 3 : 2;
+        let o = '';
+        for (let i = 1; i <= furrows; i++) o += `<path d="M${x + 5} ${y + (h > 80 ? i * 17 + 1 : i * 19)}H${x + w - 5}" stroke="#5c3b22" stroke-width="5" stroke-linecap="round" opacity="0.8"/>`;
+        const n = Math.max(1, Math.floor((w - 16) / 22));
+        for (let row = 0; row < rows; row++) for (let i = 0; i < n; i++) {
+          o += use(x + (w - (n - 1) * 22) / 2 + i * 22, y + (rows === 2 ? 24 + row * 22 : h / 2 + 2), 0.85);
+        }
+        return o;
+      }
+    },
+    greenhouse: {
+      ground: '#2f4a4a', unit: '#b9c7c3', word: 'greenhouse',
+      symbol: '<path d="M0 8V-6M0 0C-2-7-8-8-12-6C-11 0-5 2 0 0M0-5C2-12 8-13 12-11C11-5 5-3 0-5M0-6C-1-11 1-14 3-15C5-11 3-8 0-6" fill="#6fcf5a" stroke="#2f7d32" stroke-width="1.2" stroke-linejoin="round"/>',
+      draw: (x, y, w, h, use) => {
+        const c = x + w / 2;
+        let o = '';
+        for (let i = 12; i < w - 4; i += 14) o += `<path d="M${x + i} ${y + 4}V${y + h - 4}" stroke="#93a6a1" stroke-width="3" opacity="0.55"/>`;
+        return o + use(c, y + 25, 1.35) +
+          `<path d="M${c - 22} ${y + 36}H${c + 22}L${c + 16} ${y + 62}H${c - 16}Z" fill="#c4673a"/>` +
+          `<rect x="${c - 24}" y="${y + 32}" width="48" height="7" rx="2" fill="#dd7f4c"/>`;
+      }
+    },
+    lab: {
+      ground: '#31405c', unit: '#dfe7f2', word: 'laboratory bench',
+      symbol: '<path d="M-7-22H7M-5-22V-10L-17 8Q-19 13-13 13H13Q19 13 17 8L5-10V-22" fill="#ffffff" fill-opacity="0.65" stroke="#51627f" stroke-width="2" stroke-linejoin="round"/><path d="M-11-1H11L16 8Q17 11 13 11H-13Q-17 11-16 8Z" fill="#4fc3c9"/><circle cx="-4" cy="5" r="2" fill="#fff"/><circle cx="5" cy="2" r="1.4" fill="#fff"/>',
+      draw: (x, y, w, h, use) => use(x + w / 2, y + 37, 1.25)
+    }
+  };
+  const PLAN_ICONS = {
     field: 'M6 11V5M6 7C6 4 4 3 1 3c0 3 2 4 5 4M6 6c0-3 2-5 5-5 0 3-2 5-5 5',
     greenhouse: 'M2 4h8M3 4l1 7h4l1-7M6 4V1',
     lab: 'M4 1h4M5 1v4L2 10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1L7 5V1'
   };
+
   /* Returns an SVG string of the layout. */
   function fieldSVG(spec, layout, opt) {
-    const o = Object.assign({ bad: new Set(), gradient: 'none', drag: false }, opt);
+    const o = Object.assign({ bad: new Set(), gradient: 'none', drag: false, view }, opt);
+    const pic = o.view === 'picture';
+    const setting = $('setting').value, art = ART[setting];
     const split = spec.type.startsWith('SPLIT');
-    const uid = ++drawings; // gradient ids must be unique across drawings on the page
+    const uid = ++drawings; // ids must be unique across drawings on the page
     const blocked = spec.type === 'RBD' || spec.type === 'SPLIT_RBD';
-    const cw = Math.max(64, Math.min(130, 12 + 8 * Math.max(...layout.plots.map(p => DOE.label(spec, p).length))));
-    const ch = 46, gap = !blocked ? 3 : layout.blockDir === 'rows' ? 28 : 16, left = 46, top = 60;
+    const longest = Math.max(...layout.plots.map(p => DOE.label(spec, p).length));
+    // tall arrangements get long, wide units so that the drawing is not a thin strip
+    const wide = pic && layout.rows > layout.cols * 1.5;
+    const tagW = Math.max(66, Math.min(140, 24 + 8 * longest));
+    const cw = wide ? tagW + 100 : pic ? Math.max(92, Math.min(150, 26 + 8 * longest)) : Math.max(64, Math.min(130, 12 + 8 * longest));
+    const ch = wide ? 62 : pic ? 92 : 46;
+    const gap = !blocked ? (pic ? 8 : 3) : layout.blockDir === 'rows' ? 28 : pic ? 24 : 16;
+    const plain = !blocked && pic ? 8 : 0; // path between units when there are no blocks
+    const left = 52, top = 66;
     const colsAreBlocks = layout.blockDir === 'columns';
-    const x = c => left + c * cw + (blocked && colsAreBlocks ? c * gap : 0);
-    const y = r => top + r * ch + (blocked && !colsAreBlocks ? r * gap : 0);
-    const W = x(layout.cols - 1) + cw + 16, H = y(layout.rows - 1) + ch + 16;
+    const x = c => left + c * cw + (blocked && colsAreBlocks ? c * gap : c * plain);
+    const y = r => top + r * ch + (blocked && !colsAreBlocks ? r * gap : r * plain);
+    const W = x(layout.cols - 1) + cw + 24, H = y(layout.rows - 1) + ch + 24;
     const colour = a => (spec.factors[0].levels.length <= 8 ? `var(--s${a + 1})` : 'var(--edge)');
-    let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Field layout">`;
+    const onGround = pic ? ' style="fill:#ffffff"' : '';
+    const tint = pic ? '#ffd45c' : '#8a5a1e';
+    let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="--w:${W}" role="img" aria-label="${art.word} layout">`;
 
-    // gradient strips
+    const ramp = (id, vertical, from, to) => `<linearGradient id="${id}${uid}" x1="0" y1="0" x2="${vertical ? 0 : 1}" y2="${vertical ? 1 : 0}"><stop offset="0" stop-color="${tint}" stop-opacity="${from}"/><stop offset="1" stop-color="${tint}" stop-opacity="${to}"/></linearGradient>`;
+    out += `<defs>${ramp('gx', false, 0.1, 0.95)}${ramp('gy', true, 0.1, 0.95)}${ramp('wx', false, 0, 0.22)}${ramp('wy', true, 0, 0.22)}<g id="unit${uid}">${art.symbol}</g></defs>`;
+    if (pic) out += `<rect width="${W}" height="${H}" rx="18" fill="${art.ground}"/>`;
+
     const gx = o.gradient === 'x' || o.gradient === 'both', gy = o.gradient === 'y' || o.gradient === 'both';
-    out += `<defs><linearGradient id="gx${uid}" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#8a5a1e" stop-opacity="0.1"/><stop offset="1" stop-color="#8a5a1e" stop-opacity="0.95"/></linearGradient>` +
-      `<linearGradient id="gy${uid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#8a5a1e" stop-opacity="0.1"/><stop offset="1" stop-color="#8a5a1e" stop-opacity="0.95"/></linearGradient></defs>`;
-    if (gx) out += `<rect x="${left}" y="22" width="${W - left - 16}" height="9" fill="url(#gx${uid})"/><text x="${left}" y="15" font-size="12">gradient changes this way →</text>`;
-    if (gy) out += `<rect x="18" y="${top}" width="9" height="${H - top - 16}" fill="url(#gy${uid})"/><text transform="translate(12 ${top}) rotate(90)" font-size="12">gradient →</text>`;
+    if (gx) out += `<rect x="${left}" y="26" width="${W - left - 24}" height="9" rx="4" fill="url(#gx${uid})"/><text x="${left}" y="19" font-size="12"${onGround}>gradient changes this way →</text>`;
+    if (gy) out += `<rect x="22" y="${top}" width="9" height="${H - top - 24}" rx="4" fill="url(#gy${uid})"/><text transform="translate(14 ${top}) rotate(90)" font-size="12"${onGround}>gradient →</text>`;
 
+    const use = (ux, uy, k) => `<use href="#unit${uid}" transform="translate(${ux} ${uy}) scale(${k})"/>`;
     for (const p of layout.plots) {
       const bad = o.bad.has(p.id);
-      out += `<g class="${o.drag ? 'plot' : ''}" data-id="${p.id}" style="--d:${Math.min(600, p.id * 14)}ms"><title>${esc(`${unit()} ${p.id}: ${DOE.label(spec, p)}${p.block !== null && p.block !== undefined ? `, block ${p.block + 1}` : ''}`)}</title>` +
-        `<rect x="${x(p.col) + 1}" y="${y(p.row) + 1}" width="${cw - 2}" height="${ch - 2}" rx="7" fill="${colour(p.a)}" fill-opacity="0.3" stroke="${bad ? 'var(--bad)' : colour(p.a)}" stroke-width="${bad ? 3 : 1}"/>` +
-        `<text x="${x(p.col) + 6}" y="${y(p.row) + 14}" font-size="10" opacity="0.65">${p.id}</text>` +
-        `<path transform="translate(${x(p.col) + cw - 18} ${y(p.row) + 5})" d="${ICONS[$('setting').value]}" fill="none" stroke="var(--ink2)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>` +
-        `<text x="${x(p.col) + cw / 2}" y="${y(p.row) + 31}" font-size="13" text-anchor="middle">${esc(DOE.label(spec, p))}</text></g>`;
+      const px = x(p.col), py = y(p.row), name = esc(DOE.label(spec, p));
+      out += `<g class="${o.drag ? 'plot' : ''}" data-id="${p.id}" style="--d:${Math.min(600, p.id * 14)}ms"><title>${esc(`${unit()} ${p.id}: ${DOE.label(spec, p)}${p.block !== null && p.block !== undefined ? `, block ${p.block + 1}` : ''}`)}</title>`;
+      if (pic) {
+        const tag = wide ? { x: px + cw - tagW - 8, y: py + (ch - 22) / 2, w: tagW } : { x: px + 8, y: py + ch - 29, w: cw - 16 };
+        const room = wide ? cw - tagW - 14 : cw;
+        // pots and flasks are drawn for a square unit, so shrink them into a wide one
+        const picture = !wide || setting === 'field' ? art.draw(px, py, room, ch, use)
+          : `<g transform="translate(${px + room / 2} ${py + 4}) scale(0.82)">${art.draw(-room / 2, 0, room, 66, use)}</g>`;
+        out += `<rect x="${px + 2}" y="${py + 2}" width="${cw - 4}" height="${ch - 4}" rx="9" fill="${art.unit}" stroke="${bad ? 'var(--bad)' : colour(p.a)}" stroke-width="${bad ? 6 : 3.5}"/>` +
+          picture +
+          `<rect x="${tag.x}" y="${tag.y}" width="${tag.w}" height="22" rx="6" fill="#ffffff"/>` +
+          `<rect x="${tag.x + 3}" y="${tag.y + 5}" width="5" height="12" rx="2" fill="${colour(p.a)}"/>` +
+          `<text x="${tag.x + tag.w / 2 + 4}" y="${tag.y + 15.5}" font-size="13" font-weight="700" text-anchor="middle" style="fill:#111a2b">${name}</text>` +
+          `<circle cx="${px + 14}" cy="${py + 14}" r="9" fill="#111a2b" fill-opacity="0.72"/><text x="${px + 14}" y="${py + 17.5}" font-size="10" text-anchor="middle" style="fill:#ffffff">${p.id}</text>`;
+      } else {
+        out += `<rect x="${px + 1}" y="${py + 1}" width="${cw - 2}" height="${ch - 2}" rx="7" fill="${colour(p.a)}" fill-opacity="0.3" stroke="${bad ? 'var(--bad)' : colour(p.a)}" stroke-width="${bad ? 3 : 1}"/>` +
+          `<text x="${px + 6}" y="${py + 14}" font-size="10" opacity="0.65">${p.id}</text>` +
+          `<path transform="translate(${px + cw - 18} ${py + 5})" d="${PLAN_ICONS[setting]}" fill="none" stroke="var(--ink2)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>` +
+          `<text x="${px + cw / 2}" y="${py + 31}" font-size="13" text-anchor="middle">${name}</text>`;
+      }
+      out += '</g>';
+    }
+
+    // a light wash over the units shows the direction of the gradient
+    if (pic) for (const [on, id] of [[gx, 'wx'], [gy, 'wy']]) {
+      if (on) out += `<rect x="${left}" y="${top}" width="${W - left - 24}" height="${H - top - 24}" fill="url(#${id}${uid})" pointer-events="none"/>`;
     }
 
     // outlines: main plots, then blocks
-    const outline = (key, pad, width, stroke, name) => {
+    const outline = (key, pad, width, stroke, name, dash) => {
       const groups = new Map();
       for (const p of layout.plots) {
         const k = p[key];
@@ -108,12 +179,12 @@
       for (const [k, g] of groups) {
         const x0 = Math.min(...g.map(p => x(p.col))) - pad, y0 = Math.min(...g.map(p => y(p.row))) - pad;
         const x1 = Math.max(...g.map(p => x(p.col))) + cw + pad, y1 = Math.max(...g.map(p => y(p.row))) + ch + pad;
-        out += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="5" fill="none" stroke="${stroke}" stroke-width="${width}" pointer-events="none"/>`;
-        if (name) out += `<text x="${x0 + 2}" y="${y0 - 3}" font-size="11" font-weight="600">${name} ${k + 1}</text>`;
+        out += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="10" fill="none" stroke="${stroke}" stroke-width="${width}"${dash ? ' stroke-dasharray="9 5"' : ''} pointer-events="none"/>`;
+        if (name) out += `<text x="${x0 + 3}" y="${y0 - 4}" font-size="12" font-weight="700"${onGround}>${name} ${k + 1}</text>`;
       }
     };
-    if (split) outline('main', 0, 2.5, 'var(--ink)');
-    if (blocked) outline('block', 6, 1.5, o.blocksWrong ? 'var(--bad)' : 'var(--ink2)', 'Block');
+    if (split) outline('main', 0, pic ? 3.5 : 2.5, pic ? '#ffffff' : 'var(--ink)');
+    if (blocked) outline('block', 7, pic ? 2.5 : 1.5, o.blocksWrong ? 'var(--bad)' : pic ? '#f4ecd8' : 'var(--ink2)', 'Block', pic);
     return out + '</svg>';
   }
 
@@ -384,6 +455,17 @@
     document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === name));
   }
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+  function setView(v) {
+    view = v;
+    document.querySelectorAll('.viewswitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    if (state.rec && state.rec.ok) {
+      renderLayout();
+      renderKit();
+      $('preview').innerHTML = fieldSVG(state.rec.spec, state.layout, { gradient: state.rec.spec.gradient });
+    }
+    if ($('cfield').innerHTML) runCheck();
+  }
+  document.querySelectorAll('.viewswitch button').forEach(b => { b.onclick = () => setView(b.dataset.view); });
   window.DOEView = { showTab };
   $('form').addEventListener('input', update);
   update();

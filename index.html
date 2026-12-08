@@ -89,6 +89,7 @@
       <button id="rerandom">New randomisation</button>
       <label class="inline">Seed <input id="seed" type="number" min="1" value="2026"></label>
       <button id="rotate">Rotate blocks</button>
+      <span class="viewswitch" role="group" aria-label="Drawing style"><button type="button" data-view="picture" aria-pressed="true">Picture</button><button type="button" data-view="plan" aria-pressed="false">Plain plan</button></span>
       <span class="hint">Drag one <span class="unit">plot</span> onto another to swap their treatments.</span>
     </div>
     <div id="verdict"></div>
@@ -160,6 +161,8 @@
       <button id="csv" class="primary">Download data sheet (CSV)</button>
       <button id="svg">Download field plan (SVG)</button>
       <button id="print">Print plan and labels</button>
+      <span class="viewswitch" role="group" aria-label="Drawing style"><button type="button" data-view="picture" aria-pressed="true">Picture</button><button type="button" data-view="plan" aria-pressed="false">Plain plan</button></span>
+      <span class="hint">“Plain plan” uses less ink.</span>
     </div>
     <div id="kitbody"></div>
   </section>

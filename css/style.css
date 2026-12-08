@@ -109,16 +109,17 @@ table { border-collapse: collapse; background: var(--surface); width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; font-variant-numeric: tabular-nums; }
 th { font: 600 .72rem var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink2); }
 
-/* drawings: ground texture depends on where the experiment is */
-.scene { border-radius: 16px; }
-body[data-setting="field"] .scene { background-image: repeating-linear-gradient(0deg, transparent 0 13px, rgba(160, 120, 60, .09) 13px 15px); }
-body[data-setting="greenhouse"] .scene { background-image: repeating-linear-gradient(90deg, transparent 0 28px, rgba(60, 170, 120, .1) 28px 30px); }
-body[data-setting="lab"] .scene { background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 18px 18px; }
+/* drawings */
 svg text { fill: var(--ink); font-family: system-ui, "Segoe UI", sans-serif; }
-#field svg, #kitbody .card svg, #preview svg { display: block; margin: 0 auto; }
-#preview svg { max-width: 100%; height: auto; max-height: 420px; }
+/* grow to fill the panel, but never so small that labels cannot be read */
+.scene svg, #kitbody .card svg { display: block; margin: 0 auto; width: 100%; height: auto; min-width: calc(var(--w) * .6px); max-width: calc(var(--w) * 1.3px); max-height: 80vh; }
+#preview svg { min-width: 0; max-height: 440px; }
+.scene svg, #kitbody .card svg { user-select: none; -webkit-user-select: none; }
+.viewswitch { display: inline-flex; background: var(--raised); border-radius: 10px; padding: 3px; gap: 3px; }
+.viewswitch button { border: 0; background: none; padding: 4px 12px; }
+.viewswitch button[aria-pressed="true"] { background: var(--accent); color: var(--onaccent); font-weight: 600; }
 svg .plot { cursor: grab; touch-action: none; }
-svg .plot:hover rect { fill-opacity: .55; }
+svg .plot:hover { filter: brightness(1.12); }
 svg .plot:active { cursor: grabbing; opacity: .6; }
 .anim g[data-id] { animation: pop .35s ease both; animation-delay: var(--d); }
 @keyframes pop { from { opacity: 0; transform: translateY(-6px); } }
@@ -174,7 +175,8 @@ footer { color: var(--ink2); font-size: .8rem; padding: 20px 18px; }
 @media print {
   :root, :root[data-theme] { --page: #ffffff; --surface: #ffffff; --raised: #ffffff; --ink: #191919; --ink2: #555555; --line: #cccccc; --edge: #999999; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; box-shadow: none !important; animation: none !important; }
-  body, body[data-setting] .scene { background: #fff; background-image: none; }
+  body { background: #fff; }
+  .scene svg, #kitbody .card svg { max-height: none; min-width: 0; max-width: 100%; }
   header, footer, .bar { display: none; }
   section { display: none !important; }
   #kit { display: block !important; }
