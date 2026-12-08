@@ -61,3 +61,7 @@ python tests/powercheck.py power.json
 
 The recommendation rules and wording need review by a statistician. The layout checker judges
 structure only; it cannot tell how treatments were actually randomised or applied.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Aqib Gul.
