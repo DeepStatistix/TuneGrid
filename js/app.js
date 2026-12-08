@@ -32,11 +32,19 @@
     if (!rec.ok) {
       state.layout = null;
       $('advice').innerHTML = msg('error', rec.message);
+      $('preview').innerHTML = '';
     } else {
       state.layout = DOE.makeLayout(rec.spec, state.seed);
-      $('advice').innerHTML = `<h2>Use: ${esc(DOE.designTitle(rec.spec))}</h2><ul>${rec.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` +
+      const { na, nb } = DOE.dims(rec.spec);
+      const errors = DOE.anovaSkeleton(rec.spec).filter(r => r.isError);
+      const tile = (v, k) => `<div><b>${v}</b><span>${k}</span></div>`;
+      $('advice').innerHTML = `<p class="eyebrow">Recommended design</p><h2 class="design">${esc(DOE.designTitle(rec.spec))}</h2>` +
+        `<div class="stats">${tile(na * nb, 'treatments')}${tile(rec.spec.r, 'replications')}${tile(na * nb * rec.spec.r, `${s.unit}s`)}${tile(errors.map(e => e.df).join(' / '), 'error df')}</div>` +
+        `<ul class="why">${rec.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` +
         rec.warnings.map(w => msg('warn', w)).join('') +
         `<h3>ANOVA you will get</h3>${skeletonTable(rec.spec)}`;
+      $('preview').classList.add('anim');
+      $('preview').innerHTML = fieldSVG(rec.spec, state.layout, { gradient: rec.spec.gradient });
     }
     state.cost = null;
     renderLayout();
@@ -52,6 +60,11 @@
 
   // ---------- drawing ----------
   let drawings = 0;
+  const ICONS = {
+    field: 'M6 11V5M6 7C6 4 4 3 1 3c0 3 2 4 5 4M6 6c0-3 2-5 5-5 0 3-2 5-5 5',
+    greenhouse: 'M2 4h8M3 4l1 7h4l1-7M6 4V1',
+    lab: 'M4 1h4M5 1v4L2 10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1L7 5V1'
+  };
   /* Returns an SVG string of the layout. */
   function fieldSVG(spec, layout, opt) {
     const o = Object.assign({ bad: new Set(), gradient: 'none', drag: false }, opt);
@@ -76,9 +89,10 @@
 
     for (const p of layout.plots) {
       const bad = o.bad.has(p.id);
-      out += `<g class="${o.drag ? 'plot' : ''}" data-id="${p.id}"><title>${esc(`${unit()} ${p.id}: ${DOE.label(spec, p)}${p.block !== null && p.block !== undefined ? `, block ${p.block + 1}` : ''}`)}</title>` +
-        `<rect x="${x(p.col) + 1}" y="${y(p.row) + 1}" width="${cw - 2}" height="${ch - 2}" rx="4" fill="${colour(p.a)}" fill-opacity="0.22" stroke="${bad ? 'var(--bad)' : colour(p.a)}" stroke-width="${bad ? 3 : 1}"/>` +
+      out += `<g class="${o.drag ? 'plot' : ''}" data-id="${p.id}" style="--d:${Math.min(600, p.id * 14)}ms"><title>${esc(`${unit()} ${p.id}: ${DOE.label(spec, p)}${p.block !== null && p.block !== undefined ? `, block ${p.block + 1}` : ''}`)}</title>` +
+        `<rect x="${x(p.col) + 1}" y="${y(p.row) + 1}" width="${cw - 2}" height="${ch - 2}" rx="7" fill="${colour(p.a)}" fill-opacity="0.3" stroke="${bad ? 'var(--bad)' : colour(p.a)}" stroke-width="${bad ? 3 : 1}"/>` +
         `<text x="${x(p.col) + 6}" y="${y(p.row) + 14}" font-size="10" opacity="0.65">${p.id}</text>` +
+        `<path transform="translate(${x(p.col) + cw - 18} ${y(p.row) + 5})" d="${ICONS[$('setting').value]}" fill="none" stroke="var(--ink2)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>` +
         `<text x="${x(p.col) + cw / 2}" y="${y(p.row) + 31}" font-size="13" text-anchor="middle">${esc(DOE.label(spec, p))}</text></g>`;
     }
 
@@ -120,6 +134,7 @@
     $('verdict').innerHTML = issues.length
       ? issues.slice(0, 6).map((i, k) => msg(i.level, i.text) + (wrongDir && k === 0 ? '<p><button class="primary" data-cost="wrongBlocks">What does this cost me?</button></p>' : '')).join('')
       : msg('good', `This layout satisfies the rules of a ${DOE.designTitle(spec)}.${state.edited ? ' You have edited it by hand, so it is no longer the random allocation: use “New randomisation” before using it.' : ''}`);
+    $('field').classList.toggle('anim', !state.edited);
     $('field').innerHTML = fieldSVG(spec, lay, { bad, gradient: spec.gradient, drag: true, blocksWrong: wrongDir });
     $('whatif').innerHTML = '<span class="hint">Why do the rules matter? See what happens if:</span>' +
       DOE.scenarios(spec).map(x => `<button data-cost="${x.id}">${esc(x.title)}</button>`).join('');
@@ -369,6 +384,7 @@
     document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === name));
   }
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+  window.DOEView = { showTab };
   $('form').addEventListener('input', update);
   update();
 

@@ -1,4 +1,4 @@
-# Design of Experiments Guide (prototype)
+# DesignLab: a Design of Experiments guide (prototype)
 
 A browser tool that takes a researcher from their situation to a correct experimental layout.
 
@@ -27,6 +27,7 @@ pooled (multi-location or multi-season) analysis, more than two factors.
 |---|---|
 | `js/core.js` | design rules, randomisation, layout checks, ANOVA, simulation |
 | `js/app.js` | page behaviour and drawing |
+| `js/ui.js` | opening screen, design gallery, picture tiles, theme |
 | `tests/test.js` | rules, layouts, checker, degrees of freedom, simulated type I error |
 | `tests/crosscheck.py` | ANOVA compared with `statsmodels` |
 

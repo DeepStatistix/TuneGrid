@@ -1,27 +1,48 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Design of Experiments Guide (prototype)</title>
+<title>DesignLab: Design of Experiments (prototype)</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header>
-  <h1>Design of Experiments Guide <span>prototype</span></h1>
-  <p>Describe your situation, see the layout, and take a field plan with you.</p>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="13" height="13" rx="3" class="m1"/><rect x="17" y="2" width="13" height="13" rx="3" class="m2"/><rect x="2" y="17" width="13" height="13" rx="3" class="m3"/><rect x="17" y="17" width="13" height="13" rx="3" class="m1"/></svg>
+    <h1>Design<em>Lab</em> <span>prototype</span></h1>
+    <button id="theme" type="button" aria-label="Switch between dark and light"></button>
+  </div>
   <nav id="tabs">
-    <button data-tab="describe" class="on">1. Your situation</button>
-    <button data-tab="layout">2. Layout</button>
-    <button data-tab="check">3. Check my layout</button>
-    <button data-tab="kit">4. Field kit</button>
+    <button data-tab="explore" class="on">Explore designs</button>
+    <button data-tab="describe"><i>1</i>Your situation</button>
+    <button data-tab="layout"><i>2</i>Layout</button>
+    <button data-tab="check"><i>3</i>Check my layout</button>
+    <button data-tab="kit"><i>4</i>Field kit</button>
   </nav>
 </header>
 
 <main>
-  <section id="describe" class="on">
+  <section id="explore" class="on">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">Design of experiments, made visible</p>
+        <h2>Lay it out <span>right</span> before you sow, pot or pipette.</h2>
+        <p class="lead">Answer a few questions, watch the design build itself, and take a randomised plan to your field, greenhouse or lab.</p>
+        <div class="bar">
+          <button id="start" class="primary big">Design my experiment →</button>
+          <button id="audit" class="big">Check a layout I already have</button>
+        </div>
+      </div>
+      <div class="mosaic"><div id="mosaic"></div><p class="hint">A split plot, re-randomising live. Outlines are main plots.</p></div>
+    </div>
+    <h3 class="section-title">The designs <small>hover to re-randomise</small></h3>
+    <div id="gallery"></div>
+  </section>
+
+  <section id="describe">
     <div class="two">
-      <form id="form" onsubmit="return false">
+      <form id="form" class="card" onsubmit="return false">
         <label>Where is the experiment?
           <select id="setting">
             <option value="field">Field</option>
@@ -56,7 +77,10 @@
         </label>
         <label>Replications <input id="reps" type="number" min="2" max="10" value="3"></label>
       </form>
-      <div id="advice" class="card"></div>
+      <div class="side">
+        <div id="advice" class="card glow"></div>
+        <div class="card"><p class="eyebrow">Live preview</p><div id="preview" class="scene"></div></div>
+      </div>
     </div>
   </section>
 
@@ -68,7 +92,7 @@
       <span class="hint">Drag one <span class="unit">plot</span> onto another to swap their treatments.</span>
     </div>
     <div id="verdict"></div>
-    <div id="field" class="card scroll"></div>
+    <div id="field" class="card scroll scene"></div>
     <div id="whatif" class="bar"></div>
   </section>
 
@@ -128,7 +152,7 @@
     </div>
     <textarea id="grid" rows="7" spellcheck="false" placeholder="T1, T2, T3, T4&#10;T3, T1, T4, T2&#10;T2, T4, T1, T3"></textarea>
     <div id="cverdict"></div>
-    <div id="cfield" class="scroll"></div>
+    <div id="cfield" class="scroll scene"></div>
   </section>
 
   <section id="kit">
@@ -145,5 +169,6 @@
 
 <script src="js/core.js"></script>
 <script src="js/app.js"></script>
+<script src="js/ui.js"></script>
 </body>
 </html>
