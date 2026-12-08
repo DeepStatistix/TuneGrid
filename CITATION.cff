@@ -6,6 +6,15 @@ authors:
   - family-names: Gul
     given-names: Aqib
 license: MIT
+doi: "10.5281/zenodo.24979231"
+version: "1.0"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24979231"
+    description: "All versions (resolves to the latest)"
+  - type: doi
+    value: "10.5281/zenodo.24979232"
+    description: "Version 1.0"
 url: "https://deepstatistix.github.io/TuneGrid/"
 repository-code: "https://github.com/DeepStatistix/TuneGrid"
 date-released: 2026-12-08

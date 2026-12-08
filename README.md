@@ -64,7 +64,13 @@ structure only; it cannot tell how treatments were actually randomised or applie
 
 ## Citing TuneGrid
 
-If you use TuneGrid in teaching or research, cite it with the details in [CITATION.cff](CITATION.cff). On GitHub, "Cite this repository" on the right of the repository page gives the reference in APA or BibTeX.
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24979231.svg)](https://doi.org/10.5281/zenodo.24979231)
+
+If you use TuneGrid in teaching or research, please cite it:
+
+> Gul, A. (2026). *TuneGrid: an interactive guide to choosing, laying out and checking experimental designs* [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24979231
+
+The DOI above always points to the latest version; version 1.0 has its own DOI, [10.5281/zenodo.24979232](https://doi.org/10.5281/zenodo.24979232). Details are also in [CITATION.cff](CITATION.cff). On GitHub, "Cite this repository" on the right of the repository page gives the reference in APA or BibTeX.
 
 ## Licence
 
