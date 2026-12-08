@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use TuneGrid in teaching or research, please cite it as below."
+title: "TuneGrid: an interactive guide to choosing, laying out and checking experimental designs"
+type: software
+authors:
+  - family-names: Gul
+    given-names: Aqib
+license: MIT
+url: "https://deepstatistix.github.io/TuneGrid/"
+repository-code: "https://github.com/DeepStatistix/TuneGrid"
+date-released: 2026-12-08
+keywords:
+  - design of experiments
+  - experimental design
+  - agricultural statistics
+  - randomisation
+  - split plot

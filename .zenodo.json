@@ -1,0 +1,8 @@
+{
+  "title": "TuneGrid: an interactive guide to choosing, laying out and checking experimental designs",
+  "upload_type": "software",
+  "description": "Free browser tool that recommends an experimental design from the user's situation, draws a randomised field layout, checks an existing layout, simulates the cost of common design and analysis mistakes, calculates replications, and produces a field kit (plan, labels, data sheet, ANOVA skeleton, methods paragraph). Covers CRD, RBD, Latin square, factorial, split plot, strip plot, split-split plot, change-over, augmented block and alpha-lattice designs, for field, greenhouse, laboratory, livestock and breeding trials.",
+  "creators": [{ "name": "Gul, Aqib" }],
+  "license": "MIT",
+  "keywords": ["design of experiments", "experimental design", "agricultural statistics", "randomisation", "split plot"]
+}
