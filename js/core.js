@@ -80,7 +80,10 @@
     RBD: 'Randomised Block Design (RBD)',
     LSD: 'Latin Square Design (LSD)',
     SPLIT_RBD: 'Split-plot design in randomised blocks',
-    SPLIT_CRD: 'Split-plot design with completely randomised main plots'
+    SPLIT_CRD: 'Split-plot design with completely randomised main plots',
+    CROSS: 'Change-over design (Williams)',
+    AUG: 'Augmented block design',
+    ALPHA: 'Alpha-lattice design'
   };
 
   /* answers: {factors:[{name, levels:[]}], gradient:'none'|'x'|'y'|'both',
@@ -139,6 +142,145 @@
     return { ok: true, spec, name: NAMES[type], why, warnings };
   }
 
+  // ---------- livestock ----------
+  /* Williams sequences: each treatment appears once per animal and per period, and
+   * follows every other treatment equally often. Odd t needs two squares. */
+  function williams(t) {
+    const first = [0];
+    for (let i = 1; first.length < t; i++) {
+      first.push(i);
+      if (first.length < t) first.push(t - i);
+    }
+    const square = range(t).map(s => first.map(v => (v + s) % t));
+    return t % 2 === 0 ? square : square.concat(square.map(q => q.slice().reverse()));
+  }
+
+  /* a: {factors, unitType:'animal'|'pen', differ:'none'|'weight'|'litter'|'other',
+   *     repeatable:bool, animals, r} */
+  function recommendLivestock(a) {
+    const factors = a.factors.map(f => ({ name: f.name, levels: f.levels.slice() }));
+    const t = factors.reduce((p, f) => p * f.levels.length, 1);
+    if (!a.repeatable) {
+      const rec = recommend({ factors, gradient: a.differ === 'none' ? 'none' : 'y', hard: -1, r: a.r });
+      if (!rec.ok) return rec;
+      const unit = a.unitType === 'pen' ? 'pen' : 'animal';
+      rec.spec.livestock = { unit, blockBy: a.differ === 'none' ? null : a.differ };
+      const groups = { weight: 'initial weight', litter: 'litter', other: 'a trait known before the start' };
+      rec.why = [a.differ === 'none'
+        ? `The ${unit}s are alike at the start, so treatments are randomised over all of them.`
+        : `Animals differ in ${groups[a.differ]}, so ${unit}s alike in this respect form a block, and each block gets every treatment once.`];
+      rec.why.push(unit === 'pen'
+        ? 'The treatment is given to a whole pen, so the pen is the experimental unit. Animals inside a pen are samples, not replicates: analyse pen means.'
+        : 'Each animal receives its treatment on its own, so the animal is the experimental unit.');
+      if (t > 1 && factors.length === 2) rec.why.push('All combinations of the two factors are randomised together.');
+      if (a.differ === 'litter') rec.warnings.push(`Each litter needs at least ${t} suitable animals${unit === 'pen' ? ' per pen set' : ''}. If litters are smaller, an incomplete-block design is needed.`);
+      if (a.differ !== 'weight') rec.warnings.push('Record initial body weight. It can be used as a covariate (analysis of covariance) to sharpen the comparison.');
+      return rec;
+    }
+    if (t < 2 || t > 6) return { ok: false, message: `A change-over design here needs 2 to 6 treatments; you have ${t}. Longer sequences are rarely practical.` };
+    const base = williams(t).length;
+    if (!(Number.isInteger(a.animals) && a.animals >= 2 && a.animals <= 48)) return { ok: false, message: 'Give the number of animals, from 2 to 48.' };
+    const n = Math.ceil(Math.max(a.animals, base === t && t === 2 ? 4 : base) / base) * base;
+    const spec = { type: 'CROSS', factors, r: n, gradient: 'y', livestock: { unit: 'animal', blockBy: null } };
+    const why = [
+      'Each animal receives every treatment in turn, so differences between animals are removed from the comparison.',
+      'Periods are balanced too: every treatment appears equally often in every period.',
+      'In a Williams design every treatment follows every other equally often, so carry-over does not favour any one of them.'
+    ];
+    const warnings = [
+      'Use this only when the effect of a treatment wears off. Leave a washout or adaptation period between treatments, and never use it for growth, mortality or other lasting effects.',
+      'The analysis shown assumes the washout removed any carry-over.'
+    ];
+    if (n !== a.animals) warnings.push(`A balanced set needs a multiple of ${base} animals, so ${n} are used instead of ${a.animals}.`);
+    const df = (n - 2) * (t - 1);
+    if (df < 12) warnings.push(`Only ${df} degrees of freedom for error. Add another set of ${base} animals.`);
+    return { ok: true, spec, name: NAMES.CROSS, why, warnings };
+  }
+
+  // ---------- breeding ----------
+  /* Search for the generating array of an alpha design with v = s*k entries, so that
+   * pairs of entries share a block as rarely as possible. */
+  function alphaArray(s, k, r, rand) {
+    const cost = arr => {
+      const together = new Map();
+      for (let i = 0; i < r; i++) for (let b = 0; b < s; b++) {
+        const block = range(k).map(j => j * s + (arr[j][i] + b) % s);
+        for (let x = 0; x < k; x++) for (let y = x + 1; y < k; y++) {
+          const key = block[x] * 1000 + block[y];
+          together.set(key, (together.get(key) || 0) + 1);
+        }
+      }
+      let sum = 0, max = 0;
+      for (const c of together.values()) { sum += c * (c - 1); max = Math.max(max, c); }
+      return { sum, max };
+    };
+    let best = null;
+    for (let start = 0; start < 40 && !(best && best.sum === 0); start++) {
+      const arr = range(k).map(j => range(r).map(i => (i === 0 || j === 0 ? 0 : Math.floor(rand() * s))));
+      let now = cost(arr), better = true;
+      while (better && now.sum > 0) {
+        better = false;
+        for (let j = 1; j < k; j++) for (let i = 1; i < r; i++) {
+          let keep = arr[j][i];
+          for (let v = 0; v < s; v++) {
+            arr[j][i] = v;
+            const c = cost(arr);
+            if (c.sum < now.sum) { now = c; keep = v; better = true; }
+          }
+          arr[j][i] = keep;
+        }
+      }
+      if (!best || now.sum < best.sum) best = { arr: arr.map(x => x.slice()), sum: now.sum, max: now.max };
+    }
+    return best;
+  }
+
+  /* a: {lines, checks:[], replicated:bool, blocks, blockSize, r, gradient} */
+  function recommendBreeding(a) {
+    const stop = message => ({ ok: false, message });
+    const c = a.checks.length;
+    if (new Set(a.checks).size !== c) return stop('A check variety is listed twice.');
+    if (!(Number.isInteger(a.lines) && a.lines >= 4)) return stop('Give the number of new lines (at least 4).');
+    const lines = range(a.lines).map(i => `L${i + 1}`);
+    if (lines.some(x => a.checks.includes(x))) return stop('Name the checks differently from L1, L2, …');
+    const gradient = a.gradient === 'y' ? 'y' : 'x';
+    const why = [], warnings = [];
+    if (a.gradient === 'both') warnings.push('Variation in two directions calls for a row-column design, which is not covered yet. Blocks here control one direction only.');
+
+    if (!a.replicated) {
+      if (c < 2) return stop('An augmented design needs at least 2 check varieties. Three or four are better.');
+      if (a.lines > 200) return stop('This version handles up to 200 new lines.');
+      const b = a.blocks;
+      if (!(Number.isInteger(b) && b >= 2 && b <= 20)) return stop('Use 2 to 20 blocks.');
+      if (b > a.lines) return stop('There are more blocks than new lines.');
+      const df = (b - 1) * (c - 1);
+      why.push('Seed or space allows only one plot for each new line, so the new lines are not replicated.');
+      why.push(`The ${c} checks are repeated in every block. They measure the differences between blocks and the experimental error, and line values are adjusted with them.`);
+      if (df < 12) warnings.push(`Only ${df} degrees of freedom for error. With ${c} checks use at least ${Math.ceil(12 / (c - 1)) + 1} blocks, or add checks.`);
+      warnings.push('Comparisons between new lines are imprecise because each has one plot. Use this to screen, then test the selected lines with replication.');
+      const spec = { type: 'AUG', factors: [{ name: 'Entry', levels: a.checks.concat(lines) }], r: 1, checks: c, blocks: b, gradient };
+      return { ok: true, spec, name: NAMES.AUG, why, warnings };
+    }
+
+    const v = a.lines + c, k = a.blockSize, r = a.r;
+    if (v > 120) return stop('This version builds alpha-lattices for up to 120 entries.');
+    if (!(Number.isInteger(r) && r >= 2 && r <= 4)) return stop('Use 2 to 4 replications for an alpha-lattice.');
+    if (!(Number.isInteger(k) && k >= 2 && k < v)) return stop('Give a block size smaller than the number of entries.');
+    if (v % k !== 0) {
+      const fit = range(Math.min(20, v - 1)).map(i => i + 2).filter(x => x < v && v % x === 0);
+      return stop(`${v} entries (lines plus checks) cannot be split into blocks of ${k}. ${fit.length ? `Block sizes that fit: ${fit.join(', ')}.` : 'Change the number of lines or checks.'}`);
+    }
+    const s = v / k;
+    if (s < 2) return stop('Each replication needs at least 2 blocks.');
+    why.push(`${v} entries are too many for one uniform block, so each replication is cut into ${s} small blocks of ${k} plots.`);
+    why.push('Every replication still contains every entry once, so it can also be analysed as a randomised block design if blocking turns out not to help.');
+    if (v <= 16) warnings.push('With 16 or fewer entries an ordinary randomised block design is usually adequate and simpler.');
+    if (k > s) warnings.push(`Blocks of ${k} with only ${s} blocks per replication force some pairs to meet more than once. A block size near the square root of ${v} works better.`);
+    const spec = { type: 'ALPHA', factors: [{ name: 'Entry', levels: a.checks.concat(lines) }], r, checks: c, blockSize: k, gradient };
+    spec.array = alphaArray(s, k, r, rng(1));
+    return { ok: true, spec, name: NAMES.ALPHA, why, warnings };
+  }
+
   function designTitle(spec) {
     if (spec.factors.length === 2 && !spec.type.startsWith('SPLIT')) {
       return `${spec.factors[0].levels.length}×${spec.factors[1].levels.length} factorial in ${NAMES[spec.type]}`;
@@ -169,6 +311,26 @@
       const n = t * r, cols = Math.ceil(Math.sqrt(n));
       const all = shuffle(range(n).map(i => combos[i % t]), rand);
       all.forEach((c, i) => plots.push({ row: Math.floor(i / cols), col: i % cols, block: null, main: null, a: c.a, b: c.b }));
+    } else if (spec.type === 'CROSS') {
+      const relabel = shuffle(range(t), rand), base = williams(t);
+      const sequences = shuffle(range(r).map(i => base[i % base.length]), rand);
+      sequences.forEach((seq, animal) => seq.forEach((v, period) => {
+        const c = combos[relabel[v]];
+        plots.push({ row: period, col: animal, block: null, main: null, a: c.a, b: c.b });
+      }));
+    } else if (spec.type === 'AUG') {
+      const c = spec.checks, b = spec.blocks;
+      const lines = shuffle(range(na - c).map(i => i + c), rand);
+      for (let k = 0; k < b; k++) {
+        const mine = lines.filter((_, i) => i % b === k);
+        shuffle(range(c).concat(mine), rand).forEach((a, i) => place(k, i, { block: k, main: null, a, b: 0 }));
+      }
+    } else if (spec.type === 'ALPHA') {
+      const k = spec.blockSize, blocks = na / k, entry = shuffle(range(na), rand);
+      for (let i = 0; i < r; i++) shuffle(range(blocks), rand).forEach((g, pos) => {
+        const members = shuffle(range(k).map(j => entry[j * blocks + (spec.array.arr[j][i] + g) % blocks]), rand);
+        members.forEach((a, slot) => place(i * blocks + pos, slot, { block: i * blocks + pos, rep: i, main: null, a, b: 0 }));
+      });
     } else if (spec.type === 'RBD') {
       for (let k = 0; k < r; k++) shuffle(combos, rand).forEach((c, i) => place(k, i, { block: k, main: null, a: c.a, b: c.b }));
     } else if (spec.type === 'LSD') {
@@ -245,6 +407,47 @@
     const strips = [...groupBy(plots, stripOf).entries()].sort((x, y) => x[0] - y[0])
       .map(e => e[1].sort((p, q) => alongOf(p) - alongOf(q)));
     const counts = range(t).map(i => plots.filter(p => trt(p) === i).length);
+
+    if (claim === 'CROSS') {
+      const animals = [...groupBy(plots, p => p.col).entries()].sort((x, y) => x[0] - y[0]).map(e => e[1].sort((p, q) => p.row - q.row));
+      const periods = [...groupBy(plots, p => p.row).values()];
+      animals.forEach((s, i) => {
+        if (s.length !== t || new Set(s.map(trt)).size !== t) add('error', `Animal ${i + 1} does not receive every treatment exactly once.`, s.map(p => p.id));
+      });
+      periods.forEach((s, i) => {
+        const n = range(t).map(v => s.filter(p => trt(p) === v).length);
+        if (Math.max(...n) !== Math.min(...n)) add('error', `Period ${i + 1} gives some treatments more often than others, so treatment and period are mixed up.`, s.map(p => p.id));
+      });
+      if (!issues.length) {
+        const follows = new Map();
+        animals.forEach(s => { for (let i = 1; i < s.length; i++) { const key = `${trt(s[i - 1])}>${trt(s[i])}`; follows.set(key, (follows.get(key) || 0) + 1); } });
+        const n = [...follows.values()];
+        if (follows.size !== t * (t - 1) || Math.max(...n) !== Math.min(...n)) add('warn', 'Treatments do not follow one another equally often, so carry-over from the previous period can favour some treatments.');
+      }
+      return issues;
+    }
+    if (claim === 'AUG') {
+      const c = plots.checks;
+      const blocks = [...groupBy(plots, stripOf).entries()].sort((x, y) => x[0] - y[0]);
+      blocks.forEach(([, s], i) => {
+        for (let v = 0; v < c; v++) if (s.filter(p => p.a === v).length !== 1) { add('error', `Block ${i + 1} does not hold every check exactly once.`, s.map(p => p.id)); break; }
+      });
+      if (counts.slice(c).some(n => n !== 1)) add('error', 'Every new line must appear exactly once.');
+      return issues;
+    }
+    if (claim === 'ALPHA') {
+      const reps = [...groupBy(plots, p => p.rep).values()];
+      reps.forEach((s, i) => { if (new Set(s.map(trt)).size !== t || s.length !== t) add('error', `Replication ${i + 1} does not hold every entry exactly once.`, s.map(p => p.id)); });
+      const together = new Map();
+      for (const s of groupBy(plots, stripOf).values()) {
+        const ids = s.map(trt).sort((x, y) => x - y);
+        if (new Set(ids).size !== ids.length) add('error', 'A block holds the same entry twice.', s.map(p => p.id));
+        for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) together.set(`${ids[i]},${ids[j]}`, (together.get(`${ids[i]},${ids[j]}`) || 0) + 1);
+      }
+      const most = Math.max(...together.values());
+      if (most > plots.expectedMax) add('warn', `Some pairs of entries now share a block ${most} times, more than in the generated design, so comparisons are less even.`);
+      return issues;
+    }
 
     if (counts.some(c => c === 0)) add('error', `${counts.filter(c => c === 0).length} treatment combination(s) never appear in the layout.`);
     if (counts.some(c => c === 1)) add('error', 'At least one treatment appears only once. It has no replication.');
@@ -330,6 +533,24 @@
     const fa = spec.factors[0].name, fb = spec.factors[1] ? spec.factors[1].name : '';
     const rows = [];
     const add = (key, source, df, extra) => rows.push(Object.assign({ key, source, df }, extra));
+    if (spec.type === 'AUG') {
+      const c = spec.checks, b = spec.blocks, v = spec.factors[0].levels.length;
+      add('block', 'Blocks (ignoring entries)', b - 1);
+      add('A', 'Entries (adjusted for blocks)', v - 1, { error: 'E' });
+      add('E', 'Error (from the checks)', (b - 1) * (c - 1), { isError: true });
+      add('total', 'Total', b * c + (v - c) - 1);
+      return rows;
+    }
+    if (spec.type === 'ALPHA') {
+      const v = spec.factors[0].levels.length, blocks = v / spec.blockSize;
+      add('rep', 'Replications', r - 1);
+      add('block', 'Blocks within replications', r * (blocks - 1));
+      add('A', 'Entries (adjusted for blocks)', v - 1, { error: 'E' });
+      add('E', 'Intra-block error', v * r - v - r * blocks + 1, { isError: true });
+      add('total', 'Total', v * r - 1);
+      return rows;
+    }
+    if (spec.type === 'CROSS') { add('col', 'Animals', r - 1); add('row', 'Periods', t - 1); }
     if (spec.type === 'RBD' || spec.type === 'SPLIT_RBD') add('block', 'Blocks', r - 1);
     if (spec.type === 'LSD') { add('row', 'Rows', t - 1); add('col', 'Columns', t - 1); }
     if (spec.type.startsWith('SPLIT')) {
@@ -372,7 +593,7 @@
     val.B = nb > 1 ? ss(p => p.b) : 0;
     val.AB = nb > 1 ? ss(p => p.a * 1000 + p.b) - val.A - val.B : 0;
     if (spec.type === 'RBD' || spec.type === 'SPLIT_RBD') val.block = ss(p => p.block);
-    if (spec.type === 'LSD') { val.row = ss(p => p.row); val.col = ss(p => p.col); }
+    if (spec.type === 'LSD' || spec.type === 'CROSS') { val.row = ss(p => p.row); val.col = ss(p => p.col); }
     if (spec.type.startsWith('SPLIT')) {
       val.Ea = ss(p => p.main) - val.A - (val.block || 0);
       val.Eb = val.total - ss(p => p.main) - val.B - val.AB;
@@ -392,20 +613,25 @@
 
   // ---------- cost of being wrong ----------
   function scenarios(spec) {
+    if (spec.type === 'AUG' || spec.type === 'ALPHA') return []; // incomplete blocks are not simulated yet
+    if (spec.type === 'CROSS') {
+      return [{ id: 'ignoreAnimals', title: 'Each period treated as a new animal (animals left out)' },
+        { id: 'ignorePeriods', title: 'Periods left out of the analysis' }];
+    }
     const list = [];
     const blocked = spec.type === 'RBD' || spec.type === 'SPLIT_RBD';
     if (spec.type === 'SPLIT_RBD') list.push({ id: 'splitAsFactorial', title: 'Split plot analysed as an ordinary factorial RBD' });
     if (spec.type === 'SPLIT_CRD') list.push({ id: 'splitAsFactorial', title: 'Split plot analysed as an ordinary factorial CRD' });
-    if (blocked && (spec.gradient === 'x' || spec.gradient === 'y')) list.push({ id: 'wrongBlocks', title: 'Blocks laid along the gradient instead of across it' });
+    if (blocked && !spec.livestock && (spec.gradient === 'x' || spec.gradient === 'y')) list.push({ id: 'wrongBlocks', title: 'Blocks laid along the gradient instead of across it' });
     if (spec.type === 'RBD') list.push({ id: 'ignoreBlocks', title: 'Blocks left out of the analysis (analysed as CRD)' });
     if (spec.type === 'LSD') list.push({ id: 'ignoreColumns', title: 'Column blocking left out of the analysis (analysed as RBD)' });
-    list.push({ id: 'pseudo', title: 'Several samples per unit counted as replicates' });
+    list.push({ id: 'pseudo', title: spec.livestock && spec.livestock.unit === 'pen' ? 'Animals in a pen counted as replicates' : 'Several samples per unit counted as replicates' });
     return list;
   }
 
   /* All standard deviations are in units of the unit-to-unit error SD. */
   function simulate(spec, scenarioId, opt) {
-    const o = Object.assign({ nsim: 2000, gradient: 3, mainSD: 1, effect: 1.5, samples: 5, sampleSD: 1, alpha: 0.05, seed: 1 }, opt);
+    const o = Object.assign({ nsim: 2000, gradient: 3, mainSD: 1, effect: 1.5, samples: 5, sampleSD: 1, animalSD: 2, alpha: 0.05, seed: 1 }, opt);
     const rand = rng(o.seed);
     const { na, nb } = dims(spec);
     const terms = nb > 1 ? ['A', 'B', 'AB'] : ['A'];
@@ -447,6 +673,10 @@
         }
         return v;
       });
+      if (spec.type === 'CROSS') {
+        const animal = range(spec.r).map(() => normal(rand) * o.animalSD);
+        plots.forEach((p, i) => { noise[i] += animal[p.col]; });
+      }
       let wrongLayout = null;
       if (scenarioId === 'wrongBlocks') {
         wrongLayout = makeLayout(spec, rand, layout.blockDir === 'columns' ? 'rows' : 'columns');
@@ -471,8 +701,10 @@
             wrong = anova(wrongLayout.plots.map((p, i) => response(wrongLayout, p, i)), wrongLayout.plots, spec);
           } else if (scenarioId === 'ignoreBlocks') {
             wrong = ignore(right, ['block']);
-          } else if (scenarioId === 'ignoreColumns') {
+          } else if (scenarioId === 'ignoreColumns' || scenarioId === 'ignoreAnimals') {
             wrong = ignore(right, ['col']);
+          } else if (scenarioId === 'ignorePeriods') {
+            wrong = ignore(right, ['row']);
           }
         }
         for (const k of terms) {
@@ -531,6 +763,15 @@
     const { na, nb } = dims(spec);
     const f = spec.factors;
     const list = x => `${x.name} (${x.levels.length} levels: ${x.levels.join(', ')})`;
+    if (spec.type === 'AUG') {
+      return `${na - spec.checks} new lines were evaluated with ${spec.checks} check varieties (${f[0].levels.slice(0, spec.checks).join(', ')}) in an augmented block design with ${spec.blocks} blocks. Every block held all checks, each new line was grown in a single plot, and the order of entries within each block was randomised. The randomisation used seed ${seed}. Line values are to be adjusted for block effects estimated from the checks.`;
+    }
+    if (spec.type === 'ALPHA') {
+      return `${na} entries (including ${spec.checks} checks) were evaluated in a resolvable alpha-lattice design with ${spec.r} replications, each divided into ${na / spec.blockSize} incomplete blocks of ${spec.blockSize} plots. Entries, blocks within replications and plots within blocks were randomised. The randomisation used seed ${seed}. Data are to be analysed with replications, blocks within replications and entries in the model, comparing entries by adjusted means.`;
+    }
+    if (spec.type === 'CROSS') {
+      return `The experiment compared ${na * nb} treatments in a change-over design based on Williams squares, with ${spec.r} animals each receiving every treatment over ${na * nb} periods. Sequences were allocated to animals at random. The randomisation used seed ${seed}. An adequate washout or adaptation interval is to separate periods. Data are to be analysed with animals, periods and treatments as sources of variation.`;
+    }
     let text = f.length === 2
       ? `The experiment studied two factors, ${list(f[0])} and ${list(f[1])}, `
       : `The experiment compared ${na} levels of ${f[0].name} (${f[0].levels.join(', ')}) `;
@@ -548,7 +789,7 @@
     return text;
   }
 
-  const api = { rng, pF, recommend, designTitle, makeLayout, correctBlockDir, label, checkLayout, parseGrid, anovaSkeleton, anova, scenarios, simulate, effectSize, headline, methodsText, dims };
+  const api = { rng, pF, recommend, designTitle, makeLayout, correctBlockDir, label, checkLayout, parseGrid, anovaSkeleton, anova, scenarios, simulate, williams, recommendLivestock, recommendBreeding, effectSize, headline, methodsText, dims };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DOE = api;
 })(this);

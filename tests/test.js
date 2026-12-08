@@ -89,7 +89,66 @@ for (const spec of specs) {
   }
 }
 
+// ---- livestock ----
+for (let t = 2; t <= 6; t++) {
+  const w = DOE.williams(t);
+  assert.strictEqual(w.length, t % 2 ? 2 * t : t);
+  const follows = {}, inPeriod = {};
+  w.forEach(q => {
+    assert.strictEqual(new Set(q).size, t);
+    q.forEach((v, i) => { inPeriod[`${i},${v}`] = (inPeriod[`${i},${v}`] || 0) + 1; if (i) follows[`${q[i - 1]},${v}`] = (follows[`${q[i - 1]},${v}`] || 0) + 1; });
+  });
+  assert.strictEqual(Object.keys(follows).length, t * (t - 1), `williams ${t}`);
+  assert.strictEqual(new Set(Object.values(follows)).size, 1, `williams ${t} carry-over balance`);
+  assert.strictEqual(new Set(Object.values(inPeriod)).size, 1);
+}
+const stock = o => DOE.recommendLivestock(Object.assign({ factors: [A(3)], unitType: 'animal', differ: 'none', repeatable: false, animals: 12, r: 5 }, o));
+assert.strictEqual(stock({}).spec.type, 'CRD');
+assert.strictEqual(stock({ differ: 'litter' }).spec.type, 'RBD');
+assert.strictEqual(stock({ unitType: 'pen' }).spec.livestock.unit, 'pen');
+assert.ok(!DOE.scenarios(stock({ differ: 'weight' }).spec).some(x => x.id === 'wrongBlocks'));
+for (const t of [2, 3, 4, 5]) {
+  const spec = stock({ factors: [A(t)], repeatable: true, animals: 10 }).spec;
+  assert.strictEqual(spec.type, 'CROSS');
+  const rows = DOE.anovaSkeleton(spec);
+  assert.strictEqual(rows.find(r => r.isError).df, (spec.r - 2) * (t - 1));
+  for (let seed = 1; seed <= 100; seed++) {
+    const lay = DOE.makeLayout(spec, seed);
+    assert.deepStrictEqual(DOE.checkLayout(lay.plots, 'CROSS', 'rows', t, 1), [], `crossover t=${t} seed ${seed}`);
+  }
+  for (const sc of DOE.scenarios(spec)) {
+    for (const r of DOE.simulate(spec, sc.id, { nsim: 4000, seed: 5 })) assert.ok(r.fpRight > 0.03 && r.fpRight < 0.07, `CROSS ${t} ${sc.id}: ${r.fpRight}`);
+  }
+}
+assert.match(check('A,B,C\nB,C,A\nC,A,B', 'CROSS', 'rows'), /follow one another/);
+assert.match(check('A,B\nA,B', 'CROSS', 'rows'), /does not receive every treatment/);
+
+// ---- breeding ----
+const breed = o => DOE.recommendBreeding(Object.assign({ lines: 30, checks: ['C1', 'C2', 'C3'], replicated: false, blocks: 7, blockSize: 5, r: 2, gradient: 'x' }, o));
+{
+  const spec = breed({}).spec;
+  assert.strictEqual(spec.type, 'AUG');
+  const rows = DOE.anovaSkeleton(spec);
+  assert.strictEqual(rows.slice(0, -1).reduce((s, r) => s + r.df, 0), rows[rows.length - 1].df);
+  const lay = DOE.makeLayout(spec, 3);
+  assert.strictEqual(lay.plots.length, 7 * 3 + 30);
+  lay.plots.checks = 3;
+  assert.deepStrictEqual(DOE.checkLayout(lay.plots, 'AUG', lay.blockDir, 33, 1), []);
+}
+assert.match(breed({ replicated: true, lines: 20, blockSize: 5 }).message, /cannot be split/);
+for (const [v, k, r] of [[25, 5, 2], [25, 5, 3], [30, 5, 3], [36, 4, 3], [48, 6, 2], [120, 10, 4], [20, 5, 3]]) {
+  const rec = breed({ replicated: true, lines: v - 2, checks: ['C1', 'C2'], blockSize: k, r });
+  assert.ok(rec.ok, rec.message);
+  const rows = DOE.anovaSkeleton(rec.spec);
+  assert.strictEqual(rows.slice(0, -1).reduce((s, x) => s + x.df, 0), v * r - 1);
+  const lay = DOE.makeLayout(rec.spec, 9);
+  lay.plots.expectedMax = rec.spec.array.max || 1;
+  assert.deepStrictEqual(DOE.checkLayout(lay.plots, 'ALPHA', lay.blockDir, v, 1), [], `alpha ${v}/${k}/${r}`);
+  console.log(`alpha v=${v} k=${k} r=${r}: a pair meets at most ${rec.spec.array.max || 1} time(s)`);
+}
+
 // export one data set per design for the independent statsmodels cross-check
+specs.push(stock({ factors: [A(4)], repeatable: true, animals: 8 }).spec);
 const out = specs.map((spec, k) => {
   const lay = DOE.makeLayout(spec, 11 + k);
   const rand = DOE.rng(100 + k);

@@ -17,9 +17,15 @@ the difference that matters and CV%. Sliders and full charts are under *Advanced
 
 ## Scope
 
-CRD, RBD, Latin square, two-factor factorial and split plot, with balanced replication.
-Not yet covered: strip plot, split-split plot, incomplete blocks and lattices, augmented designs,
-pooled (multi-location or multi-season) analysis, more than two factors.
+- Field, greenhouse, lab: CRD, RBD, Latin square, two-factor factorial, split plot.
+- Livestock: animal or pen as the unit, blocking by weight or litter, Williams change-over designs.
+- Breeding: augmented block design, alpha-lattice (generating array found by search).
+
+The cost simulation and layout checker do not yet cover everything: there is no simulation for augmented
+or alpha-lattice designs, and pasted breeding layouts cannot be checked.
+
+Not yet covered: strip plot, split-split plot, square lattice, row-column and p-rep designs, mating designs,
+repeated measures, pooled (multi-location or multi-season) analysis, more than two factors.
 
 ## Layout of the code
 

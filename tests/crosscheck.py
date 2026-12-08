@@ -22,6 +22,7 @@ def compare(case):
         "CRD": f"y ~ {trt}",
         "RBD": f"y ~ C(block) + {trt}",
         "LSD": f"y ~ C(row) + C(col) + {trt}",
+        "CROSS": f"y ~ C(col) + C(row) + {trt}",
         # whole-plot error is the block-by-A (or main-plot) variation
         "SPLIT_RBD": "y ~ C(block) + C(a) + C(block):C(a) + C(b) + C(a):C(b)",
         # B and the interaction are orthogonal to main plots, so the factorial fit gives them

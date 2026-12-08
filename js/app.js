@@ -6,27 +6,74 @@
   const SETTINGS = {
     field: { unit: 'plot', hint: 'For example soil fertility, slope, moisture, shade.' },
     greenhouse: { unit: 'pot', hint: 'For example light from one side, heater or fan position.' },
-    lab: { unit: 'unit', hint: 'For example shelf temperature, position in an incubator, run order.' }
+    lab: { unit: 'unit', hint: 'For example shelf temperature, position in an incubator, run order.' },
+    livestock: { unit: 'animal', hint: '' },
+    breeding: { unit: 'plot', hint: 'For example soil fertility, slope, moisture. Blocks will be laid across it.' }
   };
 
   const state = { rec: null, layout: null, edited: false, seed: 2026, cost: null, claimed: null };
-  const unit = () => SETTINGS[$('setting').value].unit;
+  const unit = () => {
+    const spec = state.rec && state.rec.ok && state.rec.spec;
+    if (spec && spec.type === 'CROSS') return 'observation';
+    if ($('setting').value === 'livestock') return $('lsRepeat').value === 'no' ? $('lsUnit').value : 'animal';
+    return SETTINGS[$('setting').value].unit;
+  };
+  const BLOCK_NAMES = { weight: 'Weight group', litter: 'Litter', other: 'Group' };
+  const blockedType = spec => ['RBD', 'SPLIT_RBD', 'AUG', 'ALPHA'].includes(spec.type);
+  const blockWord = spec => (spec.livestock && BLOCK_NAMES[spec.livestock.blockBy]) || 'Block';
+  const columnsInfo = spec => (spec.type === 'CROSS' ? { row: 'period', col: 'animal' } : { row: 'row', col: 'column' });
   const msg = (level, text) => `<div class="msg ${level}">${{ error: '✖ ', warn: '▲ ', good: '✔ ' }[level] || ''}${esc(text)}</div>`;
   const splitList = s => s.split(',').map(x => x.trim()).filter(Boolean);
 
-  function answers() {
+  const treatments = () => {
     const factors = [{ name: $('f1name').value.trim() || 'Factor A', levels: splitList($('f1levels').value) }];
     if ($('two').checked) factors.push({ name: $('f2name').value.trim() || 'Factor B', levels: splitList($('f2levels').value) });
-    return { factors, gradient: $('gradient').value, hard: Number($('hard').value), r: Number($('reps').value) };
+    return factors;
+  };
+
+  function recommendation() {
+    const kind = $('setting').value;
+    if (kind === 'breeding') {
+      return DOE.recommendBreeding({
+        lines: Number($('brLines').value), checks: splitList($('brChecks').value), replicated: $('brSeed').value === 'yes',
+        blocks: Number($('brBlocks').value), blockSize: Number($('brSize').value), r: Number($('reps').value), gradient: $('gradient').value
+      });
+    }
+    if (kind === 'livestock') {
+      return DOE.recommendLivestock({
+        factors: treatments(), unitType: $('lsUnit').value, differ: $('lsDiffer').value,
+        repeatable: $('lsRepeat').value === 'yes', animals: Number($('lsAnimals').value), r: Number($('reps').value)
+      });
+    }
+    return DOE.recommend({ factors: treatments(), gradient: $('gradient').value, hard: Number($('hard').value), r: Number($('reps').value) });
+  }
+
+  /* Only the questions that apply to this kind of experiment are shown. */
+  function showQuestions() {
+    const kind = $('setting').value;
+    const breeding = kind === 'breeding', stock = kind === 'livestock';
+    const crossover = stock && $('lsRepeat').value === 'yes';
+    const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
+    show('breedq', breeding);
+    show('brBlocksBox', $('brSeed').value === 'no');
+    show('brSizeBox', $('brSeed').value === 'yes');
+    show('factorq', !breeding);
+    show('second', $('two').checked);
+    show('hardq', !stock);
+    show('stockq', stock);
+    show('lsAnimalsBox', crossover);
+    show('lsOne', !crossover);
+    show('gradq', !stock);
+    show('repsq', !crossover && !(breeding && $('brSeed').value === 'no'));
   }
 
   // ---------- tab 1 ----------
   function update() {
-    const s = SETTINGS[$('setting').value];
-    document.querySelectorAll('.unit').forEach(e => { e.textContent = s.unit; });
-    $('gradhint').textContent = s.hint;
-    $('second').style.display = $('two').checked ? '' : 'none';
-    state.rec = DOE.recommend(answers());
+    $('gradhint').textContent = SETTINGS[$('setting').value].hint;
+    showQuestions();
+    state.rec = null;
+    state.rec = recommendation();
+    document.querySelectorAll('.unit').forEach(e => { e.textContent = unit(); });
     state.edited = false;
     const rec = state.rec;
     if (!rec.ok) {
@@ -36,13 +83,19 @@
     } else {
       state.layout = DOE.makeLayout(rec.spec, state.seed);
       const { na, nb } = DOE.dims(rec.spec);
-      const errors = DOE.anovaSkeleton(rec.spec).filter(r => r.isError);
+      const spec = rec.spec;
+      const errors = DOE.anovaSkeleton(spec).filter(r => r.isError).map(e => e.df).join(' / ');
       const tile = (v, k) => `<div><b>${v}</b><span>${k}</span></div>`;
-      $('advice').innerHTML = `<p class="eyebrow">Recommended design</p><h2 class="design">${esc(DOE.designTitle(rec.spec))}</h2>` +
-        `<div class="stats">${tile(na * nb, 'treatments')}${tile(rec.spec.r, 'replications')}${tile(na * nb * rec.spec.r, `${s.unit}s`)}${tile(errors.map(e => e.df).join(' / '), 'error df')}</div>` +
+      const n = state.layout.plots.length;
+      const tiles = spec.type === 'CROSS' ? [tile(na * nb, 'treatments'), tile(spec.r, 'animals'), tile(na * nb, 'periods')]
+        : spec.type === 'AUG' ? [tile(na - spec.checks, 'new lines'), tile(spec.blocks, 'blocks'), tile(n, 'plots')]
+          : spec.type === 'ALPHA' ? [tile(na, 'entries'), tile(spec.r, 'replications'), tile(n, 'plots')]
+            : [tile(na * nb, 'treatments'), tile(spec.r, 'replications'), tile(n, `${unit()}s`)];
+      $('advice').innerHTML = `<p class="eyebrow">Recommended design</p><h2 class="design">${esc(DOE.designTitle(spec))}</h2>` +
+        `<div class="stats">${tiles.join('')}${tile(errors, 'error df')}</div>` +
         `<ul class="why">${rec.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` +
         rec.warnings.map(w => msg('warn', w)).join('') +
-        `<h3>ANOVA you will get</h3>${skeletonTable(rec.spec)}`;
+        `<h3>ANOVA you will get</h3>${skeletonTable(spec)}`;
       $('preview').classList.add('anim');
       $('preview').innerHTML = fieldSVG(rec.spec, state.layout, { gradient: rec.spec.gradient });
     }
@@ -96,11 +149,27 @@
       draw: (x, y, w, h, use) => use(x + w / 2, y + 37, 1.25)
     }
   };
+  ART.livestock = {
+    ground: '#6b4f2f', unit: '#e2cd94', word: 'livestock shed',
+    symbol: '<path d="M-17-2Q-17-11-6-11H7Q9-17 15-17L19-13Q22-11 19-9L16-8Q16 2 9 4V12H5V5H-7V12H-11V3Q-17 1-17-2ZM-17-4Q-21-2-20 4" fill="#fbf7ef" stroke="#4a3826" stroke-width="1.8" stroke-linejoin="round"/><circle cx="14" cy="-12.5" r="1.4" fill="#4a3826"/>',
+    draw: (x, y, w, h, use, pen) => {
+      let o = '';
+      for (let i = 10; i < w - 6; i += 16) o += `<path d="M${x + i} ${y + h - (h > 80 ? 36 : 6)}l5-5" stroke="#b59a58" stroke-width="2" stroke-linecap="round"/>`;
+      if (!pen) return o + use(x + w / 2, y + (h > 80 ? 36 : h / 2 + 2), h > 80 ? 1.3 : 1);
+      const k = h > 80 ? 0.8 : 0.7, cy = y + (h > 80 ? 36 : h / 2 + 2);
+      for (const dx of [-24, 1, 26]) o += use(x + w / 2 + dx, cy, k);
+      return o + `<path d="M${x + 7} ${y + 8}H${x + w - 7}M${x + 7} ${y + 14}H${x + w - 7}" stroke="#8a6a42" stroke-width="2" opacity="0.7"/>`;
+    }
+  };
+  ART.breeding = ART.field;
+
   const PLAN_ICONS = {
     field: 'M6 11V5M6 7C6 4 4 3 1 3c0 3 2 4 5 4M6 6c0-3 2-5 5-5 0 3-2 5-5 5',
     greenhouse: 'M2 4h8M3 4l1 7h4l1-7M6 4V1',
-    lab: 'M4 1h4M5 1v4L2 10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1L7 5V1'
+    lab: 'M4 1h4M5 1v4L2 10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1L7 5V1',
+    livestock: 'M1 5q0-2 3-2h4l2-2 1 2-1 1q0 3-2 3v3M4 7v3M1 5q0 2 3 2h4'
   };
+  PLAN_ICONS.breeding = PLAN_ICONS.field;
 
   /* Returns an SVG string of the layout. */
   function fieldSVG(spec, layout, opt) {
@@ -109,7 +178,9 @@
     const setting = $('setting').value, art = ART[setting];
     const split = spec.type.startsWith('SPLIT');
     const uid = ++drawings; // ids must be unique across drawings on the page
-    const blocked = spec.type === 'RBD' || spec.type === 'SPLIT_RBD';
+    const blocked = blockedType(spec);
+    const cross = spec.type === 'CROSS';
+    const pen = !!(spec.livestock && spec.livestock.unit === 'pen');
     const longest = Math.max(...layout.plots.map(p => DOE.label(spec, p).length));
     // tall arrangements get long, wide units so that the drawing is not a thin strip
     const wide = pic && layout.rows > layout.cols * 1.5;
@@ -118,12 +189,16 @@
     const ch = wide ? 62 : pic ? 92 : 46;
     const gap = !blocked ? (pic ? 8 : 3) : layout.blockDir === 'rows' ? 28 : pic ? 24 : 16;
     const plain = !blocked && pic ? 8 : 0; // path between units when there are no blocks
-    const left = 52, top = 66;
+    const alpha = spec.type === 'ALPHA';
+    const left = cross ? 78 : alpha && layout.blockDir === 'rows' ? 80 : 52;
+    const top = alpha && layout.blockDir === 'columns' ? 90 : 66;
     const colsAreBlocks = layout.blockDir === 'columns';
     const x = c => left + c * cw + (blocked && colsAreBlocks ? c * gap : c * plain);
     const y = r => top + r * ch + (blocked && !colsAreBlocks ? r * gap : r * plain);
     const W = x(layout.cols - 1) + cw + 24, H = y(layout.rows - 1) + ch + 24;
-    const colour = a => (spec.factors[0].levels.length <= 8 ? `var(--s${a + 1})` : 'var(--edge)');
+    // with many breeding entries only the checks are coloured
+    const colour = a => (spec.checks !== undefined ? (a < spec.checks ? `var(--s${(a % 8) + 1})` : '#8d99ad')
+      : spec.factors[0].levels.length <= 8 ? `var(--s${a + 1})` : 'var(--edge)');
     const onGround = pic ? ' style="fill:#ffffff"' : '';
     const tint = pic ? '#ffd45c' : '#8a5a1e';
     let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="--w:${W}" role="img" aria-label="${art.word} layout">`;
@@ -132,21 +207,29 @@
     out += `<defs>${ramp('gx', false, 0.1, 0.95)}${ramp('gy', true, 0.1, 0.95)}${ramp('wx', false, 0, 0.22)}${ramp('wy', true, 0, 0.22)}<g id="unit${uid}">${art.symbol}</g></defs>`;
     if (pic) out += `<rect width="${W}" height="${H}" rx="18" fill="${art.ground}"/>`;
 
-    const gx = o.gradient === 'x' || o.gradient === 'both', gy = o.gradient === 'y' || o.gradient === 'both';
-    if (gx) out += `<rect x="${left}" y="26" width="${W - left - 24}" height="9" rx="4" fill="url(#gx${uid})"/><text x="${left}" y="19" font-size="12"${onGround}>gradient changes this way →</text>`;
+    // in animal trials the "gradient" is not a direction on the ground
+    const gx = !spec.livestock && (o.gradient === 'x' || o.gradient === 'both');
+    const gy = !spec.livestock && (o.gradient === 'y' || o.gradient === 'both');
+    if (spec.livestock && spec.livestock.blockBy === 'weight') out += `<text transform="translate(16 ${top}) rotate(90)" font-size="12"${onGround}>lighter → heavier</text>`;
+    if (cross) {
+      for (let c = 0; c < layout.cols; c++) out += `<text x="${x(c) + cw / 2}" y="${top - 10}" font-size="12" font-weight="700" text-anchor="middle"${onGround}>Animal ${c + 1}</text>`;
+      for (let r = 0; r < layout.rows; r++) out += `<text x="10" y="${y(r) + ch / 2 + 4}" font-size="12" font-weight="700"${onGround}>Period ${r + 1}</text>`;
+    }
+    if (gx) out += `<rect x="${left}" y="${alpha ? 22 : 26}" width="${W - left - 24}" height="9" rx="4" fill="url(#gx${uid})"/><text x="${left}" y="${alpha ? 17 : 19}" font-size="12"${onGround}>gradient changes this way →</text>`;
     if (gy) out += `<rect x="22" y="${top}" width="9" height="${H - top - 24}" rx="4" fill="url(#gy${uid})"/><text transform="translate(14 ${top}) rotate(90)" font-size="12"${onGround}>gradient →</text>`;
 
     const use = (ux, uy, k) => `<use href="#unit${uid}" transform="translate(${ux} ${uy}) scale(${k})"/>`;
     for (const p of layout.plots) {
       const bad = o.bad.has(p.id);
       const px = x(p.col), py = y(p.row), name = esc(DOE.label(spec, p));
+      const draw = (...args) => art.draw(...args, pen);
       out += `<g class="${o.drag ? 'plot' : ''}" data-id="${p.id}" style="--d:${Math.min(600, p.id * 14)}ms"><title>${esc(`${unit()} ${p.id}: ${DOE.label(spec, p)}${p.block !== null && p.block !== undefined ? `, block ${p.block + 1}` : ''}`)}</title>`;
       if (pic) {
         const tag = wide ? { x: px + cw - tagW - 8, y: py + (ch - 22) / 2, w: tagW } : { x: px + 8, y: py + ch - 29, w: cw - 16 };
         const room = wide ? cw - tagW - 14 : cw;
         // pots and flasks are drawn for a square unit, so shrink them into a wide one
-        const picture = !wide || setting === 'field' ? art.draw(px, py, room, ch, use)
-          : `<g transform="translate(${px + room / 2} ${py + 4}) scale(0.82)">${art.draw(-room / 2, 0, room, 66, use)}</g>`;
+        const picture = !wide || ['field', 'breeding', 'livestock'].includes(setting) ? draw(px, py, room, ch, use)
+          : `<g transform="translate(${px + room / 2} ${py + 4}) scale(0.82)">${draw(-room / 2, 0, room, 66, use)}</g>`;
         out += `<rect x="${px + 2}" y="${py + 2}" width="${cw - 4}" height="${ch - 4}" rx="9" fill="${art.unit}" stroke="${bad ? 'var(--bad)' : colour(p.a)}" stroke-width="${bad ? 6 : 3.5}"/>` +
           picture +
           `<rect x="${tag.x}" y="${tag.y}" width="${tag.w}" height="22" rx="6" fill="#ffffff"/>` +
@@ -168,7 +251,7 @@
     }
 
     // outlines: main plots, then blocks
-    const outline = (key, pad, width, stroke, name, dash) => {
+    const outline = (key, pad, width, stroke, name, dash) => { // name: label text before the number
       const groups = new Map();
       for (const p of layout.plots) {
         const k = p[key];
@@ -184,31 +267,54 @@
       }
     };
     if (split) outline('main', 0, pic ? 3.5 : 2.5, pic ? '#ffffff' : 'var(--ink)');
-    if (blocked) outline('block', 7, pic ? 2.5 : 1.5, o.blocksWrong ? 'var(--bad)' : pic ? '#f4ecd8' : 'var(--ink2)', 'Block', pic);
+    if (blocked) outline('block', 7, pic ? 2.5 : 1.5, o.blocksWrong ? 'var(--bad)' : pic ? '#f4ecd8' : 'var(--ink2)', blockWord(spec), pic);
+    // replications of a lattice are marked by a bar beside their blocks
+    if (alpha) for (let i = 0; i < spec.r; i++) {
+      const g = layout.plots.filter(p => p.rep === i);
+      const x0 = Math.min(...g.map(p => x(p.col))), x1 = Math.max(...g.map(p => x(p.col))) + cw;
+      const y0 = Math.min(...g.map(p => y(p.row))), y1 = Math.max(...g.map(p => y(p.row))) + ch;
+      const bar = pic ? '#ffd45c' : 'var(--accent)';
+      out += layout.blockDir === 'columns'
+        ? `<rect x="${x0}" y="${top - 32}" width="${x1 - x0}" height="4" rx="2" fill="${bar}"/><text x="${(x0 + x1) / 2}" y="${top - 37}" font-size="12" font-weight="700" text-anchor="middle"${onGround}>Replication ${i + 1}</text>`
+        : `<rect x="${left - 18}" y="${y0}" width="4" height="${y1 - y0}" rx="2" fill="${bar}"/><text transform="translate(${left - 30} ${(y0 + y1) / 2}) rotate(-90)" font-size="12" font-weight="700" text-anchor="middle"${onGround}>Replication ${i + 1}</text>`;
+    }
     return out + '</svg>';
   }
 
   // ---------- tab 2 ----------
+  /* Faults of the current layout, including blocks turned the wrong way. */
+  function layoutIssues(spec, lay) {
+    const { na, nb } = DOE.dims(spec);
+    lay.plots.checks = spec.checks;
+    lay.plots.expectedMax = spec.array ? spec.array.max || 1 : 0;
+    const issues = DOE.checkLayout(lay.plots, spec.type, lay.blockDir, na, nb, spec.factors.map(f => f.name));
+    if (wrongDirection(spec, lay)) issues.unshift({ level: 'error', cells: [], wrongDir: true, text: `The blocks run along the gradient. Each block now contains both ends of it, so ${unit()}s inside a block are not alike and blocking removes nothing. Place blocks across the gradient.` });
+    return issues;
+  }
+  function wrongDirection(spec, lay) {
+    return !spec.livestock && blockedType(spec) && lay.blockDir !== DOE.correctBlockDir(spec.gradient);
+  }
+
   function renderLayout() {
     const rec = state.rec;
     const ok = rec && rec.ok;
     $('rerandom').disabled = !ok;
-    $('rotate').disabled = !ok || !(rec.spec.type === 'RBD' || rec.spec.type === 'SPLIT_RBD');
+    $('rotate').disabled = !ok || !(blockedType(rec.spec) && !rec.spec.livestock);
     $('whatif').innerHTML = '';
     if (!ok) { $('field').innerHTML = ''; $('verdict').innerHTML = msg('error', 'Finish step 1 first.'); return; }
     const spec = rec.spec, lay = state.layout;
-    const { na, nb } = DOE.dims(spec);
-    const issues = DOE.checkLayout(lay.plots, spec.type, lay.blockDir, na, nb, spec.factors.map(f => f.name));
-    const wrongDir = (spec.type === 'RBD' || spec.type === 'SPLIT_RBD') && lay.blockDir !== DOE.correctBlockDir(spec.gradient);
-    if (wrongDir) issues.unshift({ level: 'error', cells: [], text: `The blocks run along the gradient. Each block now contains both ends of it, so ${unit()}s inside a block are not alike and blocking removes nothing. Place blocks across the gradient.` });
+    const issues = layoutIssues(spec, lay);
     const bad = new Set(issues.flatMap(i => i.cells));
+    const canCost = DOE.scenarios(spec).some(x => x.id === 'wrongBlocks');
     $('verdict').innerHTML = issues.length
-      ? issues.slice(0, 6).map((i, k) => msg(i.level, i.text) + (wrongDir && k === 0 ? '<p><button class="primary" data-cost="wrongBlocks">What does this cost me?</button></p>' : '')).join('')
-      : msg('good', `This layout satisfies the rules of a ${DOE.designTitle(spec)}.${state.edited ? ' You have edited it by hand, so it is no longer the random allocation: use “New randomisation” before using it.' : ''}`);
+      ? issues.slice(0, 6).map(i => msg(i.level, i.text) + (i.wrongDir && canCost ? '<p><button class="primary" data-cost="wrongBlocks">What does this cost me?</button></p>' : '')).join('')
+      : msg('good', `This layout satisfies the rules of ${/^[AEIOU]/.test(DOE.designTitle(spec)) ? 'an' : 'a'} ${DOE.designTitle(spec)}.${state.edited ? ' You have edited it by hand, so it is no longer the random allocation: use “New randomisation” before using it.' : ''}`);
     $('field').classList.toggle('anim', !state.edited);
-    $('field').innerHTML = fieldSVG(spec, lay, { bad, gradient: spec.gradient, drag: true, blocksWrong: wrongDir });
-    $('whatif').innerHTML = '<span class="hint">Why do the rules matter? See what happens if:</span>' +
-      DOE.scenarios(spec).map(x => `<button data-cost="${x.id}">${esc(x.title)}</button>`).join('');
+    $('field').innerHTML = fieldSVG(spec, lay, { bad, gradient: spec.gradient, drag: true, blocksWrong: wrongDirection(spec, lay) });
+    const list = DOE.scenarios(spec);
+    $('whatif').innerHTML = list.length
+      ? '<span class="hint">Why do the rules matter? See what happens if:</span>' + list.map(x => `<button data-cost="${x.id}">${esc(x.title)}</button>`).join('')
+      : '<span class="hint">The cost simulation is not yet available for incomplete-block designs.</span>';
   }
 
   let dragFrom = null;
@@ -259,7 +365,9 @@
     wrongBlocks: 'Your blocks run along the gradient instead of across it',
     ignoreBlocks: 'You leave the blocks out of the analysis',
     ignoreColumns: 'You leave the column blocking out of the analysis',
-    pseudo: 'You measure 5 samples in each unit and count them as 5 replicates'
+    pseudo: 'You measure 5 samples in each unit and count them as 5 replicates',
+    ignoreAnimals: 'You treat every period of every animal as a different animal',
+    ignorePeriods: 'You leave the periods out of the analysis'
   };
   const outOf100 = v => (v > 0 && v < 0.005 ? 'fewer than 1' : String(Math.round(100 * v)));
   function squares(v, colour, title) {
@@ -296,10 +404,12 @@
       : `<li>${esc(x.name)}: a real effect is detected by ${outOf100(x.powWrong)} in 100 instead of ${outOf100(x.powRight)}.</li>`).join('');
     const assumed = state.cost.scenario === 'splitAsFactorial' || state.cost.spec.type.startsWith('SPLIT')
       ? ' Main plots are assumed to vary among themselves about as much again as the small units inside them.' : '';
+    const cross = state.cost.spec.type === 'CROSS'
+      ? ' Animals are assumed to differ from one another about twice as much as repeat measurements on one animal.' : '';
     return `<div class="card"><p>${intro}</p><p>${right}<br>${wrong}</p>` +
       `<div class="waffles">${squares(a, 'var(--s1)', 'Correct')}${squares(b, 'var(--s2)', 'With the mistake')}</div>` +
       (others ? `<p>The other comparisons:</p><ul>${others}</ul>` : '') +
-      `</div><p class="hint">These are simulated trials like yours, not your data, so read the numbers as typical values and not as the error in your own results.${assumed}</p>`;
+      `</div><p class="hint">These are simulated trials like yours, not your data, so read the numbers as typical values and not as the error in your own results.${assumed}${cross}</p>`;
   }
 
   let costTimer = null;
@@ -313,7 +423,7 @@
       // with samples, the CV refers to unit means, which also carry sampling noise
       const scale = c.scenario === 'pseudo' ? Math.sqrt(1.2) : 1;
       const rows = DOE.simulate(c.spec, c.scenario, {
-        gradient: Number($('sgrad').value), mainSD: Number($('smain').value), effect: Number($('seffect').value) * scale, nsim: 5000
+        gradient: Number($('sgrad').value), mainSD: Number($('smain').value), animalSD: 2 * Number($('smain').value), effect: Number($('seffect').value) * scale, nsim: 5000
       });
       const legend = '<div><span class="key" style="background:var(--s1);margin-left:0"></span>Correct<span class="key" style="background:var(--s2)"></span>With the mistake</div>';
       $('story').innerHTML = story(rows);
@@ -342,11 +452,14 @@
     runCost();
   }
 
-  const usesGradient = id => ['wrongBlocks', 'ignoreBlocks', 'ignoreColumns'].includes(id);
+  const usesGradient = id => ['wrongBlocks', 'ignoreBlocks', 'ignoreColumns', 'ignorePeriods'].includes(id);
   function setScenario(id) {
     state.cost.scenario = id;
     $('scenario').value = id;
-    $('ctitle').textContent = MISTAKES[id];
+    $('ctitle').textContent = id === 'pseudo' && state.cost.spec.livestock && state.cost.spec.livestock.unit === 'pen'
+      ? 'You count each of 5 animals in a pen as a replicate' : MISTAKES[id];
+    $('unevenbox').firstChild.textContent = id === 'ignorePeriods' ? 'How much do periods differ? '
+      : state.cost.spec.livestock ? 'How much do the groups differ? ' : 'How uneven is the site? ';
     $('unevenbox').style.display = usesGradient(id) ? '' : 'none';
   }
   function openCost(spec, id, from) {
@@ -396,18 +509,18 @@
         (i.code === 'looksSplit' && state.claimed ? '<p><button class="primary" data-cost="splitAsFactorial">What does this cost me?</button></p>' : '')).join('') +
       '<p class="hint">A picture cannot show how treatments were allocated or applied. The design is defined by the randomisation you actually carried out.</p>';
     const blocked = claim === 'RBD' || claim === 'SPLIT_RBD';
+    const shown = claim === 'CROSS' ? 'CROSS' : blocked ? 'RBD' : 'CRD';
     const plots = g.plots.map(p => Object.assign({}, p, { block: blocked ? (dir === 'columns' ? p.col : p.row) : null, main: null }));
-    $('cfield').innerHTML = fieldSVG({ type: blocked ? 'RBD' : 'CRD', factors: g.factors }, { plots, blockDir: dir, rows: g.rows, cols: g.cols },
+    $('cfield').innerHTML = fieldSVG({ type: shown, factors: g.factors }, { plots, blockDir: dir, rows: g.rows, cols: g.cols },
       { bad: new Set(issues.flatMap(i => i.cells)) });
   }
   $('docheck').onclick = runCheck;
+  $('claim').onchange = () => { $('cdirq').style.display = $('claim').value === 'CROSS' ? 'none' : ''; };
   $('example').onclick = () => { $('grid').value = EXAMPLE; $('claim').value = 'RBD'; $('cdir').value = 'rows'; runCheck(); };
 
   // ---------- tab 5 ----------
-  const wrongDirection = () => (state.rec.spec.type === 'RBD' || state.rec.spec.type === 'SPLIT_RBD') && state.layout.blockDir !== DOE.correctBlockDir(state.rec.spec.gradient);
-
   function renderKit() {
-    const ok = state.rec && state.rec.ok && !state.edited && !wrongDirection();
+    const ok = state.rec && state.rec.ok && !state.edited && !wrongDirection(state.rec.spec, state.layout);
     ['csv', 'svg', 'print'].forEach(id => { $(id).disabled = !ok; });
     if (!ok) {
       $('kitbody').innerHTML = msg('error', !state.rec || !state.rec.ok ? 'Finish step 1 first.'
@@ -415,8 +528,10 @@
       return;
     }
     const spec = state.rec.spec, lay = state.layout;
-    const labels = lay.plots.map(p => `<div><b>${esc(unit())} ${p.id}</b>${p.block !== null ? ` · block ${p.block + 1}` : ''}<br>${spec.factors.map((f, i) => `${esc(f.name)}: ${esc(f.levels[i ? p.b : p.a])}`).join('<br>')}</div>`).join('');
-    $('kitbody').innerHTML = `<h2>${esc(DOE.designTitle(spec))}</h2><p class="hint">Seed ${state.seed}. Row 1 is the north edge and column 1 the west edge.</p>` +
+    const where = p => (spec.type === 'CROSS' ? ` · animal ${p.col + 1}, period ${p.row + 1}` : p.block !== null ? ` · ${blockWord(spec).toLowerCase()} ${p.block + 1}` : '');
+    const labels = lay.plots.map(p => `<div><b>${esc(unit())} ${p.id}</b>${where(p)}<br>${spec.factors.map((f, i) => `${esc(f.name)}: ${esc(f.levels[i ? p.b : p.a])}`).join('<br>')}${spec.checks > p.a ? ' (check)' : ''}</div>`).join('');
+    const note = spec.type === 'CROSS' ? 'Columns are animals and rows are periods.' : spec.livestock ? 'Positions show grouping, not places in the shed.' : 'Row 1 is the north edge and column 1 the west edge.';
+    $('kitbody').innerHTML = `<h2>${esc(DOE.designTitle(spec))}</h2><p class="hint">Seed ${state.seed}. ${note}</p>` +
       `<div class="card scroll">${fieldSVG(spec, lay, { gradient: spec.gradient })}</div>` +
       `<h3>Methods paragraph</h3><p class="card">${esc(DOE.methodsText(spec, state.seed, unit()))}</p>` +
       `<h3>ANOVA skeleton</h3>${skeletonTable(spec)}<h3>Labels</h3><div class="labels">${labels}</div>`;
@@ -433,9 +548,17 @@
     const spec = state.rec.spec;
     // quote every cell and neutralise values a spreadsheet would run as a formula
     const cell = v => { let s = String(v); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
-    const head = [unit(), 'row', 'column', 'block', 'main_plot', ...spec.factors.map(f => f.name), 'response'];
-    const body = state.layout.plots.map(p => [p.id, p.row + 1, p.col + 1, p.block === null ? '' : p.block + 1, p.main === null ? '' : p.main + 1,
-      ...spec.factors.map((f, i) => f.levels[i ? p.b : p.a]), '']);
+    const at = columnsInfo(spec);
+    const extra = spec.checks !== undefined ? ['entry_type'] : [];
+    const head = [unit(), at.row, at.col, blockWord(spec).toLowerCase().replace(' ', '_'), spec.type === 'ALPHA' ? 'replication' : 'main_plot', ...spec.factors.map(f => f.name), ...extra, 'response'];
+    if (spec.livestock && spec.livestock.blockBy !== null || spec.livestock && spec.type !== 'CROSS') head.splice(head.length - 1, 0, 'initial_weight');
+    const body = state.layout.plots.map(p => {
+      const row = [p.id, p.row + 1, p.col + 1, p.block === null ? '' : p.block + 1,
+        spec.type === 'ALPHA' ? p.rep + 1 : p.main === null ? '' : p.main + 1,
+        ...spec.factors.map((f, i) => f.levels[i ? p.b : p.a]), ...(extra.length ? [p.a < spec.checks ? 'check' : 'new'] : []), ''];
+      if (head.includes('initial_weight')) row.splice(row.length - 1, 0, '');
+      return row;
+    });
     download('data_sheet.csv', '﻿' + [head, ...body].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
   };
   $('svg').onclick = () => {

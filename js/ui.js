@@ -24,7 +24,9 @@
     setting: [
       ['field', 'Field', icon('M3 20h18M5 20l3-7M12 20v-7M19 20l-3-7M12 13V8M12 10c0-3-2-4-5-4 0 3 2 4 5 4M12 9c0-3 2-5 5-5 0 3-2 5-5 5')],
       ['greenhouse', 'Greenhouse', icon('M3 21V10l9-7 9 7v11zM3 10h18M12 3v18M8 21v-6h8v6')],
-      ['lab', 'Laboratory', icon('M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.4 2h11.2A1.5 1.5 0 0 0 19 19l-5-10V3M8 15h8')]
+      ['lab', 'Laboratory', icon('M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.4 2h11.2A1.5 1.5 0 0 0 19 19l-5-10V3M8 15h8')],
+      ['livestock', 'Livestock', icon('M3 11q0-3 4-3h8q0-4 3-4l3 3q1 2-2 3-1 5-4 6v4M7 15v5M3 11q0 4 4 4h6')],
+      ['breeding', 'Breeding', icon('M12 21V11M12 14c-4 0-6-2-6-5 4 0 6 2 6 5M12 12c4 0 6-2 6-5-4 0-6 2-6 5M9 4l3-2 3 2-3 3z')]
     ],
     gradient: [
       ['none', 'All alike', '<span class="swatch flat"></span>'],
@@ -85,13 +87,13 @@
   // ---------- small drawings ----------
   const lv = (p, n) => Array.from({ length: n }, (_, i) => p + (i + 1));
   const factor = (name, p, n) => ({ name, levels: lv(p, n) });
-  const colour = (spec, p) => `var(--s${(p.a % 8) + 1})`;
+  const colour = (spec, p) => (spec.checks !== undefined && p.a >= spec.checks ? '#8d99ad' : `var(--s${(p.a % 8) + 1})`);
   const shade = (spec, p) => (spec.factors[1] ? 0.35 + 0.65 * (p.b / Math.max(1, spec.factors[1].levels.length - 1)) : 0.9);
 
   /* Coloured squares only: hue is the first factor, strength the second. */
   function mini(spec, seed, size, dir) {
     const lay = DOE.makeLayout(spec, seed, dir);
-    const gap = spec.type === 'RBD' || spec.type === 'SPLIT_RBD' ? 7 : 0;
+    const gap = ['RBD', 'SPLIT_RBD', 'AUG', 'ALPHA'].includes(spec.type) ? 7 : 0;
     const gx = lay.blockDir === 'columns' ? gap : 0, gy = gap - gx;
     const x = p => p.col * (size + gx), y = p => p.row * (size + gy);
     const W = lay.cols * (size + gx) - gx, H = lay.rows * (size + gy) - gy;
@@ -117,7 +119,13 @@
     { key: 'FACT', dir: 'rows', title: 'Factorial', when: 'Two factors, and you want to know whether they interact.', block: 'Hue = A, strength = B',
       spec: { type: 'RBD', factors: [factor('Nitrogen', 'N', 3), factor('Variety', 'V', 3)], r: 3, gradient: 'x' } },
     { key: 'SPLIT', dir: 'rows', title: 'Split plot', when: 'One factor needs large areas, such as irrigation or tillage.', block: 'Two error terms',
-      spec: { type: 'SPLIT_RBD', factors: [factor('Irrigation', 'I', 3), factor('Variety', 'V', 3)], r: 3, gradient: 'x' } }
+      spec: { type: 'SPLIT_RBD', factors: [factor('Irrigation', 'I', 3), factor('Variety', 'V', 3)], r: 3, gradient: 'x' } },
+    { key: 'CROSS', title: 'Change-over', when: 'Animals take each treatment in turn, as in digestibility or milk trials.', block: 'Animals and periods',
+      spec: { type: 'CROSS', factors: [factor('Feed', 'D', 4)], r: 8, gradient: 'y', livestock: { unit: 'animal' } } },
+    { key: 'AUG', title: 'Augmented block', when: 'Many new lines, one plot each, with checks repeated in every block.', block: 'Colour = checks',
+      spec: { type: 'AUG', factors: [{ name: 'Entry', levels: ['C1', 'C2', 'C3'].concat(lv('L', 24)) }], r: 1, checks: 3, blocks: 7, gradient: 'x' }, dir: 'rows' },
+    { key: 'ALPHA', title: 'Alpha-lattice', when: 'Many entries with replication, too many for one uniform block.', block: 'Small blocks',
+      spec: DOE.recommendBreeding({ lines: 22, checks: ['C1', 'C2'], replicated: true, blockSize: 4, r: 2, gradient: 'x' }).spec, dir: 'columns' }
   ];
   $('gallery').innerHTML = GALLERY.map((g, i) => {
     const err = DOE.anovaSkeleton(g.spec).filter(r => r.isError).map(r => r.df).join(' / ');
@@ -133,13 +141,31 @@
     card.addEventListener('mouseleave', () => clearInterval(timer));
     card.querySelector('button').onclick = () => {
       const f = g.spec.factors;
-      $('f1name').value = f[0].name;
-      $('f1levels').value = f[0].levels.join(', ');
-      $('two').checked = f.length === 2;
-      if (f[1]) { $('f2name').value = f[1].name; $('f2levels').value = f[1].levels.join(', '); }
-      $('hard').value = g.key === 'SPLIT' ? '0' : '-1';
-      $('gradient').value = g.spec.gradient;
-      $('reps').value = g.spec.r;
+      if (g.key === 'CROSS') {
+        $('setting').value = 'livestock';
+        $('lsRepeat').value = 'yes';
+        $('lsAnimals').value = g.spec.r;
+      } else if (g.key === 'AUG' || g.key === 'ALPHA') {
+        $('setting').value = 'breeding';
+        $('brSeed').value = g.key === 'ALPHA' ? 'yes' : 'no';
+        $('brLines').value = g.key === 'ALPHA' ? 22 : 30;
+        $('brChecks').value = g.key === 'ALPHA' ? 'C1, C2' : 'C1, C2, C3';
+        $('brSize').value = 4;
+        $('brBlocks').value = 7;
+        $('reps').value = 2;
+        $('gradient').value = 'x';
+      } else {
+        $('setting').value = 'field';
+      }
+      if (g.key !== 'AUG' && g.key !== 'ALPHA') {
+        $('f1name').value = f[0].name;
+        $('f1levels').value = f[0].levels.join(', ');
+        $('two').checked = f.length === 2;
+        if (f[1]) { $('f2name').value = f[1].name; $('f2levels').value = f[1].levels.join(', '); }
+        $('hard').value = g.key === 'SPLIT' ? '0' : '-1';
+        $('gradient').value = g.spec.gradient;
+        $('reps').value = g.key === 'CROSS' ? 4 : g.spec.r;
+      }
       fire();
       DOEView.showTab('describe');
       window.scrollTo(0, 0);

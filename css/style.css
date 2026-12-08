@@ -85,7 +85,8 @@ select.native { position: absolute !important; opacity: 0; width: 1px !important
 .stepper input { text-align: center; width: 80px; }
 .stepper button { width: 40px; }
 
-.tiles-setting, .tiles-hard { grid-auto-flow: column !important; grid-template-columns: none !important; }
+.tiles-hard { grid-auto-flow: column !important; grid-template-columns: none !important; }
+.tiles-setting { grid-auto-flow: row !important; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)) !important; }
 #whatif { margin-top: 14px; }
 
 /* panels */

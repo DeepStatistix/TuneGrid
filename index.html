@@ -43,14 +43,29 @@
   <section id="describe">
     <div class="two">
       <form id="form" class="card" onsubmit="return false">
-        <label>Where is the experiment?
+        <label>What kind of experiment?
           <select id="setting">
             <option value="field">Field</option>
             <option value="greenhouse">Greenhouse</option>
             <option value="lab">Laboratory</option>
+            <option value="livestock">Livestock</option>
+            <option value="breeding">Breeding trial</option>
           </select>
         </label>
-        <fieldset>
+        <fieldset id="breedq">
+          <legend>Your breeding material</legend>
+          <label>Number of new lines <input id="brLines" type="number" min="4" max="200" value="30"></label>
+          <label>Check varieties (comma separated) <input id="brChecks" value="C1, C2, C3"></label>
+          <label>Do you have seed and space for two or more plots of every line?
+            <select id="brSeed">
+              <option value="no">No, only one plot per line</option>
+              <option value="yes">Yes</option>
+            </select>
+          </label>
+          <label id="brBlocksBox">Number of blocks <input id="brBlocks" type="number" min="2" max="20" value="7"></label>
+          <label id="brSizeBox">Plots in each small block <input id="brSize" type="number" min="2" max="20" value="3"></label>
+        </fieldset>
+        <fieldset id="factorq">
           <legend>What are you comparing?</legend>
           <label>Factor name <input id="f1name" value="Nitrogen"></label>
           <label>Its levels (comma separated) <input id="f1levels" value="N0, N40, N80"></label>
@@ -58,7 +73,7 @@
           <div id="second">
             <label>Second factor name <input id="f2name" value="Variety"></label>
             <label>Its levels <input id="f2levels" value="V1, V2, V3, V4"></label>
-            <label>Is one factor hard to apply to a single small <span class="unit">plot</span>? (irrigation, tillage, temperature chamber)
+            <label id="hardq">Is one factor hard to apply to a single small <span class="unit">plot</span>? (irrigation, tillage, temperature chamber)
               <select id="hard">
                 <option value="-1">No, both can be applied to each one separately</option>
                 <option value="0">Yes, the first factor</option>
@@ -67,7 +82,33 @@
             </label>
           </div>
         </fieldset>
-        <label>Does anything change steadily across your <span class="unit">plot</span>s? <small id="gradhint"></small>
+        <fieldset id="stockq">
+          <legend>Your animals</legend>
+          <label>Can one animal receive the treatments one after another, with the effect wearing off in between?
+            <select id="lsRepeat">
+              <option value="no">No, each animal or pen gets one treatment</option>
+              <option value="yes">Yes (for example short digestibility or milk trials)</option>
+            </select>
+          </label>
+          <label id="lsAnimalsBox">Animals available <input id="lsAnimals" type="number" min="2" max="48" value="8"></label>
+          <div id="lsOne">
+            <label>What receives the treatment on its own?
+              <select id="lsUnit">
+                <option value="animal">Each animal</option>
+                <option value="pen">A whole pen or group</option>
+              </select>
+            </label>
+            <label>Do the animals differ in a way you know before starting?
+              <select id="lsDiffer">
+                <option value="none">No, they are alike</option>
+                <option value="weight" selected>Yes, initial body weight</option>
+                <option value="litter">Yes, litter</option>
+                <option value="other">Yes, age, parity or another trait</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+        <label id="gradq">Does anything change steadily across your <span class="unit">plot</span>s? <small id="gradhint"></small>
           <select id="gradient">
             <option value="none">No, they are all alike</option>
             <option value="x" selected>Yes, from west to east (left to right)</option>
@@ -75,7 +116,7 @@
             <option value="both">Yes, in both directions</option>
           </select>
         </label>
-        <label>Replications <input id="reps" type="number" min="2" max="10" value="3"></label>
+        <label id="repsq">Replications <input id="reps" type="number" min="2" max="10" value="3"></label>
       </form>
       <div class="side">
         <div id="advice" class="card glow"></div>
@@ -140,9 +181,10 @@
           <option value="LSD">Latin square</option>
           <option value="SPLIT_RBD">Split plot in blocks</option>
           <option value="SPLIT_CRD">Split plot without blocks</option>
+          <option value="CROSS">Change-over (rows are periods, columns are animals)</option>
         </select>
       </label>
-      <label>Each block is a
+      <label id="cdirq">Each block is a
         <select id="cdir">
           <option value="rows">row</option>
           <option value="columns">column</option>
@@ -168,7 +210,7 @@
   </section>
 </main>
 
-<footer>Prototype for review. It covers CRD, RBD, Latin square, factorial and split plot with balanced replication. Confirm any design with a statistician before sowing.</footer>
+<footer>Prototype for review. It covers CRD, RBD, Latin square, factorial, split plot, change-over, augmented block and alpha-lattice designs. Confirm any design with a statistician before starting.</footer>
 
 <script src="js/core.js"></script>
 <script src="js/app.js"></script>
