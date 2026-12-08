@@ -23,6 +23,9 @@ def compare(case):
         "RBD": f"y ~ C(block) + {trt}",
         "LSD": f"y ~ C(row) + C(col) + {trt}",
         "CROSS": f"y ~ C(col) + C(row) + {trt}",
+        "STRIP": "y ~ C(block) + C(a) + C(block):C(a) + C(b) + C(block):C(b) + C(a):C(b)",
+        "SSPLIT": ("y ~ C(block) + C(a) + C(block):C(a) + C(b) + C(a):C(b) + C(block):C(a):C(b)"
+                   " + C(c) + C(a):C(c) + C(b):C(c) + C(a):C(b):C(c)"),
         # whole-plot error is the block-by-A (or main-plot) variation
         "SPLIT_RBD": "y ~ C(block) + C(a) + C(block):C(a) + C(b) + C(a):C(b)",
         # B and the interaction are orthogonal to main plots, so the factorial fit gives them
@@ -31,7 +34,12 @@ def compare(case):
     t = anova_lm(smf.ols(formula, d).fit(), typ=1)
     names = {"A": "C(a)", "B": "C(b)", "AB": "C(a):C(b)", "block": "C(block)",
              "row": "C(row)", "col": "C(col)"}
-    if kind == "SPLIT_RBD":
+    names.update(C="C(c)", AC="C(a):C(c)", BC="C(b):C(c)", ABC="C(a):C(b):C(c)")
+    if kind == "STRIP":
+        names.update(Ea="C(block):C(a)", Eb="C(block):C(b)", Ec="Residual")
+    elif kind == "SSPLIT":
+        names.update(Ea="C(block):C(a)", Eb="C(block):C(a):C(b)", Ec="Residual")
+    elif kind == "SPLIT_RBD":
         names.update(Ea="C(block):C(a)", Eb="Residual")
     elif kind == "SPLIT_CRD":
         pass  # both errors are computed from separate models below

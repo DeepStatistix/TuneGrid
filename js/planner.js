@@ -35,18 +35,20 @@
   }
 
   function draw() {
-    const split = spec.type.startsWith('SPLIT');
-    const mainChosen = DOE.comparisons(spec).find(c => c.id === $('pcompare').value).main;
-    $('pcvmainbox').style.display = split && mainChosen ? '' : 'none';
-    $('pcvlabel').textContent = split ? 'Usual CV% of the subplot error (b)'
+    const cmp = DOE.comparisons(spec).find(c => c.id === $('pcompare').value);
+    const key = cmp.cvKey || 'cv';
+    const usual = spec.type.startsWith('SPLIT') ? 'Usual CV% of the subplot error (b)'
       : spec.type === 'CROSS' ? 'Usual CV% within the same animal'
         : spec.livestock && spec.livestock.unit === 'pen' ? 'Usual CV% between pen means' : 'Usual CV% in trials like yours';
-    $('pcv').closest('label').style.display = split && mainChosen ? 'none' : '';
+    $('pcvlabel').textContent = key === 'cv' ? cmp.cvLabel || usual : usual;
+    $('pcvmainlabel').textContent = cmp.cvLabel || 'Usual CV% of the main-plot error (a)';
+    $('pcvsublabel').textContent = cmp.cvLabel || 'Usual CV% of error (b)';
+    for (const [id, k] of [['pcv', 'cv'], ['pcvmain', 'cvMain'], ['pcvsub', 'cvSub']]) $(id).closest('label').style.display = key === k ? '' : 'none';
 
     const target = Number($('ptarget').value);
     const plan = DOE.planReps(spec, {
       usual: Number($('pusual').value), diff: Number($('pdiff').value), cv: Number($('pcv').value),
-      cvMain: Number($('pcvmain').value), compare: $('pcompare').value, target
+      cvMain: Number($('pcvmain').value), cvSub: Number($('pcvsub').value), compare: $('pcompare').value, target
     });
     if (!plan) {
       $('panswer').innerHTML = '<div class="msg error">✖ Enter numbers above zero for the usual value, the difference and the CV%.</div>';
@@ -107,7 +109,7 @@
 
   $('advice').addEventListener('click', e => { if (e.target.closest('#openplan')) open(); });
   $('pback').onclick = () => DOEView.showTab('describe');
-  ['pusual', 'pdiff', 'pcv', 'pcvmain', 'pcompare', 'ptarget'].forEach(id => $(id).addEventListener('input', draw));
+  ['pusual', 'pdiff', 'pcv', 'pcvmain', 'pcvsub', 'pcompare', 'ptarget'].forEach(id => $(id).addEventListener('input', draw));
   $('panswer').addEventListener('click', e => {
     const b = e.target.closest('#papply');
     if (!b) return;

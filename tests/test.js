@@ -147,10 +147,56 @@ for (const [v, k, r] of [[25, 5, 2], [25, 5, 3], [30, 5, 3], [36, 4, 3], [48, 6,
   console.log(`alpha v=${v} k=${k} r=${r}: a pair meets at most ${rec.spec.array.max || 1} time(s)`);
 }
 
+// ---- strip plot and split-split plot ----
+const C3 = n => ({ name: 'C', levels: lv('c', n) });
+const strip = ask({ factors: [A(4), B(3)], gradient: 'x', hard: 2, r: 4 }).spec;
+const ssplit = ask({ factors: [A(3), B(2), C3(3)], gradient: 'y', r: 3 }).spec;
+assert.strictEqual(strip.type, 'STRIP');
+assert.strictEqual(ssplit.type, 'SSPLIT');
+assert.strictEqual(ask({ factors: [A(3), B(2), C3(3)], gradient: 'both' }).ok, false);
+for (const spec of [strip, ssplit, Object.assign({}, strip, { factors: [A(3), B(5)] })]) {
+  const { na, nb, nc } = DOE.dims(spec);
+  const rows = DOE.anovaSkeleton(spec);
+  assert.strictEqual(rows.slice(0, -1).reduce((s, r) => s + r.df, 0), na * nb * nc * spec.r - 1);
+  for (const dir of ['columns', 'rows']) for (let seed = 1; seed <= 100; seed++) {
+    const lay = DOE.makeLayout(spec, seed, dir);
+    assert.strictEqual(lay.plots.length, na * nb * nc * spec.r);
+    assert.strictEqual(new Set(lay.plots.map(p => `${p.row},${p.col}`)).size, lay.plots.length);
+    // a block occupies its own band of the field
+    for (const p of lay.plots) assert.strictEqual(Math.floor((dir === 'columns' ? p.col : p.row) / lay.span), p.block);
+    assert.deepStrictEqual(DOE.checkLayout(lay.plots, spec.type, dir, na, nb), [], `${spec.type} seed ${seed}`);
+    // strips of one factor are straight lines crossing those of the other
+    if (spec.type === 'STRIP') for (const key of ['sa', 'sb']) {
+      const g = lay.plots.filter(p => p[key] === 0);
+      assert.ok(new Set(g.map(p => p.row)).size === 1 || new Set(g.map(p => p.col)).size === 1);
+    }
+  }
+  const bad = DOE.makeLayout(spec, 5);
+  const p = bad.plots[0], q = bad.plots.find(x => x.a !== p.a);
+  [p.a, p.b, p.c, q.a, q.b, q.c] = [q.a, q.b, q.c, p.a, p.b, p.c];
+  assert.ok(DOE.checkLayout(bad.plots, spec.type, bad.blockDir, na, nb).length > 0);
+}
+for (const spec of [strip, ssplit]) {
+  for (const sc of DOE.scenarios(spec)) {
+    for (const row of DOE.simulate(spec, sc.id, { nsim: 4000, seed: 3 })) {
+      console.log(spec.type.padEnd(7), sc.id.padEnd(17), row.key, 'false alarm', row.fpRight.toFixed(3), '/', row.fpWrong.toFixed(3), ' power', row.powRight.toFixed(3), '/', row.powWrong.toFixed(3));
+      assert.ok(row.fpRight > 0.03 && row.fpRight < 0.07, `${spec.type} ${sc.id} ${row.key}: ${row.fpRight}`);
+    }
+  }
+}
+specs.push(strip, ssplit);
+
+// with no gradient, turning the blocks changes nothing, so both analyses must agree
+for (const spec of [strip, ssplit, ask({ factors: [A(3), B(4)], gradient: 'x', hard: 0, r: 4 }).spec]) {
+  for (const row of DOE.simulate(spec, 'wrongBlocks', { nsim: 4000, seed: 7, gradient: 0 })) {
+    assert.ok(Math.abs(row.powRight - row.powWrong) < 0.03, `${spec.type} ${row.key}: ${row.powRight} / ${row.powWrong}`);
+  }
+}
+
 // ---- replication calculator ----
 assert.ok(Math.abs(DOE.fCrit(1, 10, 0.05) - 4.9646) < 1e-3);
 assert.ok(Math.abs(DOE.ncfPower(DOE.fCrit(3, 20, 0.05), 3, 20, 0) - 0.05) < 1e-9);
-const want = { usual: 40, diff: 6, cv: 10, cvMain: 15, compare: 'A' };
+const want = { usual: 40, diff: 6, cv: 10, cvMain: 15, cvSub: 12, compare: 'A' };
 const powerCases = [];
 for (const spec of specs.concat([breed({}).spec, breed({ replicated: true, lines: 22, checks: ['C1', 'C2'], blockSize: 4 }).spec])) {
   for (const c of DOE.comparisons(spec)) {

@@ -34,7 +34,7 @@
       ['y', 'North → South', '<span class="swatch gy">↓</span>'],
       ['both', 'Both ways', '<span class="swatch both">↘</span>']
     ],
-    hard: [['-1', 'Neither'], ['0', ''], ['1', '']]
+    hard: [['-1', 'Neither'], ['0', ''], ['1', ''], ['2', 'Both, crossing']]
   };
   for (const [id, list] of Object.entries(TILES)) {
     const select = $(id);
@@ -93,10 +93,11 @@
   /* Coloured squares only: hue is the first factor, strength the second. */
   function mini(spec, seed, size, dir) {
     const lay = DOE.makeLayout(spec, seed, dir);
-    const gap = ['RBD', 'SPLIT_RBD', 'AUG', 'ALPHA'].includes(spec.type) ? 7 : 0;
+    const gap = ['RBD', 'SPLIT_RBD', 'STRIP', 'SSPLIT', 'AUG', 'ALPHA'].includes(spec.type) ? 7 : 0;
     const gx = lay.blockDir === 'columns' ? gap : 0, gy = gap - gx;
-    const x = p => p.col * (size + gx), y = p => p.row * (size + gy);
-    const W = lay.cols * (size + gx) - gx, H = lay.rows * (size + gy) - gy;
+    const span = lay.span || 1;
+    const x = p => p.col * size + Math.floor(p.col / span) * gx, y = p => p.row * size + Math.floor(p.row / span) * gy;
+    const W = lay.cols * size + (Math.ceil(lay.cols / span) - 1) * gx, H = lay.rows * size + (Math.ceil(lay.rows / span) - 1) * gy;
     let out = `<svg viewBox="-3 -3 ${W + 6} ${H + 6}" role="img" aria-label="Example layout">`;
     for (const p of lay.plots) out += `<rect class="cell" x="${x(p) + 1}" y="${y(p) + 1}" width="${size - 2}" height="${size - 2}" rx="${size / 5}" style="fill:${colour(spec, p)};fill-opacity:${shade(spec, p)}"/>`;
     const mains = new Map();
@@ -125,7 +126,11 @@
     { key: 'AUG', title: 'Augmented block', when: 'Many new lines, one plot each, with checks repeated in every block.', block: 'Colour = checks',
       spec: { type: 'AUG', factors: [{ name: 'Entry', levels: ['C1', 'C2', 'C3'].concat(lv('L', 24)) }], r: 1, checks: 3, blocks: 7, gradient: 'x' }, dir: 'rows' },
     { key: 'ALPHA', title: 'Alpha-lattice', when: 'Many entries with replication, too many for one uniform block.', block: 'Small blocks',
-      spec: DOE.recommendBreeding({ lines: 22, checks: ['C1', 'C2'], replicated: true, blockSize: 4, r: 2, gradient: 'x' }).spec, dir: 'columns' }
+      spec: DOE.recommendBreeding({ lines: 22, checks: ['C1', 'C2'], replicated: true, blockSize: 4, r: 2, gradient: 'x' }).spec, dir: 'columns' },
+    { key: 'STRIP', title: 'Strip plot', when: 'Both factors need large areas, applied in strips that cross.', block: 'Three error terms',
+      spec: { type: 'STRIP', factors: [factor('Irrigation', 'I', 3), factor('Tillage', 'T', 3)], r: 4, gradient: 'x' } },
+    { key: 'SSPLIT', title: 'Split-split plot', when: 'Three factors needing three sizes of unit.', block: 'Three error terms',
+      spec: { type: 'SSPLIT', factors: [factor('Irrigation', 'I', 3), factor('Variety', 'V', 3), factor('Nitrogen', 'N', 3)], r: 3, gradient: 'x' } }
   ];
   $('gallery').innerHTML = GALLERY.map((g, i) => {
     const err = DOE.anovaSkeleton(g.spec).filter(r => r.isError).map(r => r.df).join(' / ');
@@ -162,7 +167,9 @@
         $('f1levels').value = f[0].levels.join(', ');
         $('two').checked = f.length === 2;
         if (f[1]) { $('f2name').value = f[1].name; $('f2levels').value = f[1].levels.join(', '); }
-        $('hard').value = g.key === 'SPLIT' ? '0' : '-1';
+        $('three').checked = f.length === 3;
+        if (f[2]) { $('two').checked = true; $('f3name').value = f[2].name; $('f3levels').value = f[2].levels.join(', '); }
+        $('hard').value = g.key === 'SPLIT' ? '0' : g.key === 'STRIP' ? '2' : '-1';
         $('gradient').value = g.spec.gradient;
         $('reps').value = g.key === 'CROSS' ? 4 : g.spec.r;
       }

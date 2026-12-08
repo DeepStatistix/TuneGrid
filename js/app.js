@@ -19,7 +19,8 @@
     return SETTINGS[$('setting').value].unit;
   };
   const BLOCK_NAMES = { weight: 'Weight group', litter: 'Litter', other: 'Group' };
-  const blockedType = spec => ['RBD', 'SPLIT_RBD', 'AUG', 'ALPHA'].includes(spec.type);
+  const blockedType = spec => ['RBD', 'SPLIT_RBD', 'STRIP', 'SSPLIT', 'AUG', 'ALPHA'].includes(spec.type);
+  const levelOf = (p, i) => [p.a, p.b, p.c][i];
   const blockWord = spec => (spec.livestock && BLOCK_NAMES[spec.livestock.blockBy]) || 'Block';
   const columnsInfo = spec => (spec.type === 'CROSS' ? { row: 'period', col: 'animal' } : { row: 'row', col: 'column' });
   const msg = (level, text) => `<div class="msg ${level}">${{ error: '✖ ', warn: '▲ ', good: '✔ ' }[level] || ''}${esc(text)}</div>`;
@@ -28,6 +29,7 @@
   const treatments = () => {
     const factors = [{ name: $('f1name').value.trim() || 'Factor A', levels: splitList($('f1levels').value) }];
     if ($('two').checked) factors.push({ name: $('f2name').value.trim() || 'Factor B', levels: splitList($('f2levels').value) });
+    if ($('two').checked && $('three').checked && $('setting').value !== 'livestock') factors.push({ name: $('f3name').value.trim() || 'Factor C', levels: splitList($('f3levels').value) });
     return factors;
   };
 
@@ -59,7 +61,9 @@
     show('brSizeBox', $('brSeed').value === 'yes');
     show('factorq', !breeding);
     show('second', $('two').checked);
-    show('hardq', !stock);
+    show('hardq', !stock && !$('three').checked);
+    show('threeq', !stock);
+    show('third', !stock && $('three').checked);
     show('stockq', stock);
     show('lsAnimalsBox', crossover);
     show('lsOne', !crossover);
@@ -82,7 +86,7 @@
       $('preview').innerHTML = '';
     } else {
       state.layout = DOE.makeLayout(rec.spec, state.seed);
-      const { na, nb } = DOE.dims(rec.spec);
+      const { na, nb, nc } = DOE.dims(rec.spec);
       const spec = rec.spec;
       const errors = DOE.anovaSkeleton(spec).filter(r => r.isError).map(e => e.df).join(' / ');
       const tile = (v, k) => `<div><b>${v}</b><span>${k}</span></div>`;
@@ -90,7 +94,7 @@
       const tiles = spec.type === 'CROSS' ? [tile(na * nb, 'treatments'), tile(spec.r, 'animals'), tile(na * nb, 'periods')]
         : spec.type === 'AUG' ? [tile(na - spec.checks, 'new lines'), tile(spec.blocks, 'blocks'), tile(n, 'plots')]
           : spec.type === 'ALPHA' ? [tile(na, 'entries'), tile(spec.r, 'replications'), tile(n, 'plots')]
-            : [tile(na * nb, 'treatments'), tile(spec.r, 'replications'), tile(n, `${unit()}s`)];
+            : [tile(na * nb * nc, 'treatments'), tile(spec.r, 'replications'), tile(n, `${unit()}s`)];
       $('advice').innerHTML = `<p class="eyebrow">Recommended design</p><h2 class="design">${esc(DOE.designTitle(spec))}</h2>` +
         `<div class="stats">${tiles.join('')}${tile(errors, 'error df')}</div>` +
         `<ul class="why">${rec.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` +
@@ -177,7 +181,7 @@
     const o = Object.assign({ bad: new Set(), gradient: 'none', drag: false, view }, opt);
     const pic = o.view === 'picture';
     const setting = $('setting').value, art = ART[setting];
-    const split = spec.type.startsWith('SPLIT');
+    const split = spec.type.startsWith('SPLIT') || spec.type === 'SSPLIT';
     const uid = ++drawings; // ids must be unique across drawings on the page
     const blocked = blockedType(spec);
     const cross = spec.type === 'CROSS';
@@ -194,8 +198,9 @@
     const left = cross ? 78 : alpha && layout.blockDir === 'rows' ? 80 : 52;
     const top = alpha && layout.blockDir === 'columns' ? 90 : 66;
     const colsAreBlocks = layout.blockDir === 'columns';
-    const x = c => left + c * cw + (blocked && colsAreBlocks ? c * gap : c * plain);
-    const y = r => top + r * ch + (blocked && !colsAreBlocks ? r * gap : r * plain);
+    const span = layout.span || 1; // columns or rows that make up one block
+    const x = c => left + c * cw + (blocked && colsAreBlocks ? Math.floor(c / span) * gap : c * plain);
+    const y = r => top + r * ch + (blocked && !colsAreBlocks ? Math.floor(r / span) * gap : r * plain);
     const W = x(layout.cols - 1) + cw + 24, H = y(layout.rows - 1) + ch + 24;
     // with many breeding entries only the checks are coloured
     const colour = a => (spec.checks !== undefined ? (a < spec.checks ? `var(--s${(a % 8) + 1})` : '#8d99ad')
@@ -268,6 +273,11 @@
       }
     };
     if (split) outline('main', 0, pic ? 3.5 : 2.5, pic ? '#ffffff' : 'var(--ink)');
+    if (spec.type === 'SSPLIT') outline('sub', -5, 1.5, pic ? '#ffd45c' : 'var(--accent)');
+    if (spec.type === 'STRIP') {
+      outline('sa', 0, pic ? 3 : 2, pic ? '#ffffff' : 'var(--ink)');
+      outline('sb', -5, 2, pic ? '#ffd45c' : 'var(--accent)');
+    }
     if (blocked) outline('block', 7, pic ? 2.5 : 1.5, o.blocksWrong ? 'var(--bad)' : pic ? '#f4ecd8' : 'var(--ink2)', blockWord(spec), pic);
     // replications of a lattice are marked by a bar beside their blocks
     if (alpha) for (let i = 0; i < spec.r; i++) {
@@ -293,7 +303,7 @@
     return issues;
   }
   function wrongDirection(spec, lay) {
-    return !spec.livestock && blockedType(spec) && lay.blockDir !== DOE.correctBlockDir(spec.gradient);
+    return !spec.livestock && blockedType(spec) && (spec.gradient === 'x' || spec.gradient === 'y') && lay.blockDir !== DOE.correctBlockDir(spec.gradient);
   }
 
   function renderLayout() {
@@ -313,9 +323,12 @@
     $('field').classList.toggle('anim', !state.edited);
     $('field').innerHTML = fieldSVG(spec, lay, { bad, gradient: spec.gradient, drag: true, blocksWrong: wrongDirection(spec, lay) });
     const list = DOE.scenarios(spec);
-    $('whatif').innerHTML = list.length
+    const names = spec.factors.map(f => f.name);
+    const key = spec.type === 'STRIP' ? `White outlines are the ${names[0]} strips; yellow outlines are the ${names[1]} strips.`
+      : spec.type === 'SSPLIT' ? `White outlines are main plots (${names[0]}); yellow outlines are subplots (${names[1]}).` : '';
+    $('whatif').innerHTML = (key ? `<p class="hint" style="width:100%;margin:0">${esc(key)}</p>` : '') + (list.length
       ? '<span class="hint">Why do the rules matter? See what happens if:</span>' + list.map(x => `<button data-cost="${x.id}">${esc(x.title)}</button>`).join('')
-      : '<span class="hint">The cost simulation is not yet available for incomplete-block designs.</span>';
+      : '<span class="hint">The cost simulation is not yet available for incomplete-block designs.</span>');
   }
 
   let dragFrom = null;
@@ -328,7 +341,7 @@
     const to = g ? Number(g.dataset.id) : null;
     if (dragFrom && to && to !== dragFrom) {
       const p = state.layout.plots.find(q => q.id === dragFrom), q = state.layout.plots.find(s => s.id === to);
-      [p.a, p.b, q.a, q.b] = [q.a, q.b, p.a, p.b];
+      [p.a, p.b, p.c, q.a, q.b, q.c] = [q.a, q.b, q.c, p.a, p.b, p.c];
       state.edited = true;
       renderLayout();
       renderKit();
@@ -403,8 +416,8 @@
     const others = rows.filter(x => x !== r).map(x => x.fpWrong > 0.075
       ? `<li>${esc(x.name)}: false reports rise from ${outOf100(x.fpRight)} to ${outOf100(x.fpWrong)} in 100.</li>`
       : `<li>${esc(x.name)}: a real effect is detected by ${outOf100(x.powWrong)} in 100 instead of ${outOf100(x.powRight)}.</li>`).join('');
-    const assumed = state.cost.scenario === 'splitAsFactorial' || state.cost.spec.type.startsWith('SPLIT')
-      ? ' Main plots are assumed to vary among themselves about as much again as the small units inside them.' : '';
+    const assumed = state.cost.scenario === 'splitAsFactorial' || ['SPLIT_RBD', 'SPLIT_CRD', 'STRIP', 'SSPLIT'].includes(state.cost.spec.type)
+      ? ' The larger units (main plots, subplots or strips) are assumed to vary among themselves about as much again as the smallest units.' : '';
     const cross = state.cost.spec.type === 'CROSS'
       ? ' Animals are assumed to differ from one another about twice as much as repeat measurements on one animal.' : '';
     return `<div class="card"><p>${intro}</p><p>${right}<br>${wrong}</p>` +
@@ -459,6 +472,9 @@
     $('scenario').value = id;
     $('ctitle').textContent = id === 'pseudo' && state.cost.spec.livestock && state.cost.spec.livestock.unit === 'pen'
       ? 'You count each of 5 animals in a pen as a replicate' : MISTAKES[id];
+    if (id === 'splitAsFactorial' && ['STRIP', 'SSPLIT'].includes(state.cost.spec.type)) {
+      $('ctitle').textContent = `Your ${state.cost.spec.type === 'STRIP' ? 'strip plot' : 'split-split plot'} is analysed as an ordinary factorial, with one error term`;
+    }
     $('unevenbox').firstChild.textContent = id === 'ignorePeriods' ? 'How much do periods differ? '
       : state.cost.spec.livestock ? 'How much do the groups differ? ' : 'How uneven is the site? ';
     $('unevenbox').style.display = usesGradient(id) ? '' : 'none';
@@ -530,7 +546,7 @@
     }
     const spec = state.rec.spec, lay = state.layout;
     const where = p => (spec.type === 'CROSS' ? ` · animal ${p.col + 1}, period ${p.row + 1}` : p.block !== null ? ` · ${blockWord(spec).toLowerCase()} ${p.block + 1}` : '');
-    const labels = lay.plots.map(p => `<div><b>${esc(unit())} ${p.id}</b>${where(p)}<br>${spec.factors.map((f, i) => `${esc(f.name)}: ${esc(f.levels[i ? p.b : p.a])}`).join('<br>')}${spec.checks > p.a ? ' (check)' : ''}</div>`).join('');
+    const labels = lay.plots.map(p => `<div><b>${esc(unit())} ${p.id}</b>${where(p)}<br>${spec.factors.map((f, i) => `${esc(f.name)}: ${esc(f.levels[levelOf(p, i)])}`).join('<br>')}${spec.checks > p.a ? ' (check)' : ''}</div>`).join('');
     const note = spec.type === 'CROSS' ? 'Columns are animals and rows are periods.' : spec.livestock ? 'Positions show grouping, not places in the shed.' : 'Row 1 is the north edge and column 1 the west edge.';
     $('kitbody').innerHTML = `<h2>${esc(DOE.designTitle(spec))}</h2><p class="hint">Seed ${state.seed}. ${note}</p>` +
       `<div class="card scroll">${fieldSVG(spec, lay, { gradient: spec.gradient })}</div>` +
@@ -551,15 +567,15 @@
     const cell = v => { let s = String(v); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const at = columnsInfo(spec);
     const extra = spec.checks !== undefined ? ['entry_type'] : [];
-    const head = [unit(), at.row, at.col, blockWord(spec).toLowerCase().replace(' ', '_'), spec.type === 'ALPHA' ? 'replication' : 'main_plot', ...spec.factors.map(f => f.name), ...extra, 'response'];
-    if (spec.livestock && spec.livestock.blockBy !== null || spec.livestock && spec.type !== 'CROSS') head.splice(head.length - 1, 0, 'initial_weight');
-    const body = state.layout.plots.map(p => {
-      const row = [p.id, p.row + 1, p.col + 1, p.block === null ? '' : p.block + 1,
-        spec.type === 'ALPHA' ? p.rep + 1 : p.main === null ? '' : p.main + 1,
-        ...spec.factors.map((f, i) => f.levels[i ? p.b : p.a]), ...(extra.length ? [p.a < spec.checks ? 'check' : 'new'] : []), ''];
-      if (head.includes('initial_weight')) row.splice(row.length - 1, 0, '');
-      return row;
-    });
+    const ids = spec.type === 'ALPHA' ? [['replication', 'rep']]
+      : spec.type === 'STRIP' ? [[`${spec.factors[0].name}_strip`, 'sa'], [`${spec.factors[1].name}_strip`, 'sb']]
+        : spec.type === 'SSPLIT' ? [['main_plot', 'main'], ['sub_plot', 'sub']] : [['main_plot', 'main']];
+    const weigh = !!spec.livestock && spec.type !== 'CROSS';
+    const head = [unit(), at.row, at.col, blockWord(spec).toLowerCase().replace(' ', '_'), ...ids.map(i => i[0]),
+      ...spec.factors.map(f => f.name), ...extra, ...(weigh ? ['initial_weight'] : []), 'response'];
+    const number = v => (v === null || v === undefined ? '' : v + 1);
+    const body = state.layout.plots.map(p => [p.id, p.row + 1, p.col + 1, number(p.block), ...ids.map(i => number(p[i[1]])),
+      ...spec.factors.map((f, i) => f.levels[levelOf(p, i)]), ...(extra.length ? [p.a < spec.checks ? 'check' : 'new'] : []), ...(weigh ? [''] : []), '']);
     download('data_sheet.csv', '﻿' + [head, ...body].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
   };
   $('svg').onclick = () => {

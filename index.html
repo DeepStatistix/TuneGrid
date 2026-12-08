@@ -79,8 +79,15 @@
                 <option value="-1">No, both can be applied to each one separately</option>
                 <option value="0">Yes, the first factor</option>
                 <option value="1">Yes, the second factor</option>
+                <option value="2">Yes, both: strips crossing each other</option>
               </select>
             </label>
+            <label class="inline" id="threeq"><input type="checkbox" id="three"> I have a third factor (split-split plot)</label>
+            <div id="third">
+              <label>Third factor name <input id="f3name" value="Spacing"></label>
+              <label>Its levels <input id="f3levels" value="S1, S2, S3"></label>
+              <small>Order the factors by the size of unit they need: first the largest (main plots), third the smallest.</small>
+            </div>
           </div>
         </fieldset>
         <fieldset id="stockq">
@@ -148,7 +155,8 @@
         <label>Your usual value, e.g. yield <input id="pusual" type="number" min="0" step="any" value="40"></label>
         <label>Smallest difference worth detecting (same units) <input id="pdiff" type="number" min="0" step="any" value="6"></label>
         <label><span id="pcvlabel">Usual CV%</span> <input id="pcv" type="number" min="0.1" step="any" value="10"></label>
-        <label id="pcvmainbox">Usual CV% of the main-plot error (a) <input id="pcvmain" type="number" min="0.1" step="any" value="15"></label>
+        <label><span id="pcvmainlabel">Usual CV% of the main-plot error (a)</span> <input id="pcvmain" type="number" min="0.1" step="any" value="15"></label>
+        <label><span id="pcvsublabel">Usual CV% of error (b)</span> <input id="pcvsub" type="number" min="0.1" step="any" value="12"></label>
         <label>How sure do you want to be of finding it?
           <select id="ptarget">
             <option value="0.8">80 times in 100 (usual choice)</option>
@@ -237,7 +245,7 @@
 </main>
 
 <footer>
-  <p>Prototype for review. It covers CRD, RBD, Latin square, factorial, split plot, change-over, augmented block and alpha-lattice designs. Confirm any design with a statistician before starting.</p>
+  <p>Prototype for review. It covers CRD, RBD, Latin square, factorial, split plot, strip plot, split-split plot, change-over, augmented block and alpha-lattice designs. Confirm any design with a statistician before starting.</p>
   <p class="credit">Built by <b>Dr. Aqib Gul</b> · <a href="https://deepstatistix.github.io/vitastaiq/">VitastaIQ</a>
     <span><a href="mailto:vitastaiq@gmail.com?subject=TuneGrid%3A%20problem%20or%20suggestion&amp;body=What%20I%20was%20trying%20to%20design%3A%0A%0AWhat%20TuneGrid%20told%20me%3A%0A%0AWhat%20I%20expected%3A%0A">Report a problem</a></span>
     <span><a href="https://deepstatistix.github.io/vitastaiq/#contact">Need help with your design or analysis?</a></span></p>

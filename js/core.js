@@ -82,6 +82,8 @@
     SPLIT_RBD: 'Split-plot design in randomised blocks',
     SPLIT_CRD: 'Split-plot design with completely randomised main plots',
     CROSS: 'Change-over design (Williams)',
+    STRIP: 'Strip-plot design',
+    SSPLIT: 'Split-split-plot design in randomised blocks',
     AUG: 'Augmented block design',
     ALPHA: 'Alpha-lattice design'
   };
@@ -90,7 +92,7 @@
    *           hard: -1 | 0 | 1, r} */
   function recommend(answers) {
     let factors = answers.factors.map(f => ({ name: f.name, levels: f.levels.slice() }));
-    const two = factors.length === 2;
+    const two = factors.length === 2, three = factors.length === 3;
     const hard = two ? answers.hard : -1;
     const gradient = answers.gradient;
     let r = answers.r;
@@ -106,7 +108,22 @@
     if (!(Number.isInteger(r) && r >= 2 && r <= 10)) return stop('Use 2 to 10 replications. Without replication there is no estimate of experimental error.');
 
     let type;
-    if (hard >= 0) {
+    if (three) {
+      if (gradient === 'both') return stop('A split-split plot with gradients in two directions is outside this version. Consult a statistician.');
+      type = 'SSPLIT';
+      why.push(`"${factors[0].name}" goes on main plots, "${factors[1].name}" on subplots inside each main plot, and "${factors[2].name}" on sub-subplots inside each subplot.`);
+      why.push('There are three randomisations and therefore three error terms.');
+      why.push(gradient === 'none' ? 'Each replication is laid out as a block.' : 'There is a gradient, so each block holds one complete replication.');
+      warnings.push('Use this only if the three factors really need units of three different sizes. If all can be applied to any single unit, you need a three-factor factorial, which TuneGrid does not build yet.');
+      warnings.push(`Precision is lowest for "${factors[0].name}" and highest for "${factors[2].name}". Put the factor you care about most as low as practical considerations allow.`);
+    } else if (hard === 2) {
+      if (gradient === 'both') return stop('A strip plot with gradients in two directions is outside this version. Consult a statistician.');
+      type = 'STRIP';
+      why.push(`Both factors need large areas, so "${factors[0].name}" is applied in strips running one way and "${factors[1].name}" in strips running across them, inside every block.`);
+      why.push('Each factor and their interaction has its own error term.');
+      why.push(gradient === 'none' ? 'Each replication is laid out as a block.' : 'There is a gradient, so each block holds one complete replication.');
+      warnings.push('Main effects are estimated less precisely than the interaction. Choose a strip plot because of how the factors must be applied, not for precision.');
+    } else if (hard >= 0) {
       if (gradient === 'both') return stop('A hard-to-apply factor together with gradients in two directions is outside this version. Consult a statistician.');
       if (hard === 1) factors = [factors[1], factors[0]];
       type = gradient === 'none' ? 'SPLIT_CRD' : 'SPLIT_RBD';
@@ -132,13 +149,15 @@
     }
     if (two && hard < 0) why.push('Both factors can be applied to a single unit, so all combinations are randomised together (factorial treatment structure).');
 
-    if ((type === 'RBD' || type === 'SPLIT_RBD') && t > 16) warnings.push(`A block of ${t} units is unlikely to stay uniform. An incomplete-block design (for example alpha-lattice) may be better.`);
+    if (['RBD', 'SPLIT_RBD', 'STRIP', 'SSPLIT'].includes(type) && t > 16) warnings.push(`A block of ${t} units is unlikely to stay uniform. An incomplete-block design (for example alpha-lattice) may be better.`);
 
     const spec = { type, factors, r, gradient };
     const errorDf = anovaSkeleton(spec).filter(row => row.isError);
     const last = errorDf[errorDf.length - 1];
     if (last.df < 12) warnings.push(`Only ${last.df} degrees of freedom for error. A common rule of thumb is at least 12; add replications${type === 'LSD' ? ' or repeat the square' : ''}.`);
-    if (errorDf.length === 2 && errorDf[0].df < 6) warnings.push(`Only ${errorDf[0].df} degrees of freedom for the main-plot error, so the test of "${factors[0].name}" will be weak.`);
+    errorDf.slice(0, -1).forEach((e, i) => {
+      if (e.df < 6) warnings.push(`Only ${e.df} degrees of freedom for ${e.source.split(':')[0].toLowerCase()}, so the test of "${factors[i].name}" will be weak.`);
+    });
     return { ok: true, spec, name: NAMES[type], why, warnings };
   }
 
@@ -282,13 +301,13 @@
   }
 
   function designTitle(spec) {
-    if (spec.factors.length === 2 && !spec.type.startsWith('SPLIT')) {
+    if (spec.factors.length === 2 && !spec.type.startsWith('SPLIT') && spec.type !== 'STRIP') {
       return `${spec.factors[0].levels.length}×${spec.factors[1].levels.length} factorial in ${NAMES[spec.type]}`;
     }
     return NAMES[spec.type];
   }
 
-  const dims = spec => ({ na: spec.factors[0].levels.length, nb: spec.factors[1] ? spec.factors[1].levels.length : 1 });
+  const dims = spec => ({ na: spec.factors[0].levels.length, nb: spec.factors[1] ? spec.factors[1].levels.length : 1, nc: spec.factors[2] ? spec.factors[2].levels.length : 1 });
 
   // ---------- randomised layout ----------
   /* blockDir 'columns': each block is a vertical strip, strips side by side (west to east).
@@ -303,6 +322,7 @@
     const combos = [];
     for (let a = 0; a < na; a++) for (let b = 0; b < nb; b++) combos.push({ a, b });
     const plots = [];
+    let span = 1; // columns (or rows) taken by one block
     // "along" is the position inside a strip, "strip" is which strip
     const place = (strip, along, extra) => plots.push(Object.assign(
       dir === 'columns' ? { row: along, col: strip } : { row: strip, col: along }, extra));
@@ -311,6 +331,25 @@
       const n = t * r, cols = Math.ceil(Math.sqrt(n));
       const all = shuffle(range(n).map(i => combos[i % t]), rand);
       all.forEach((c, i) => plots.push({ row: Math.floor(i / cols), col: i % cols, block: null, main: null, a: c.a, b: c.b }));
+    } else if (spec.type === 'STRIP') {
+      // each block is a grid; its longer side lies across the gradient
+      const aLong = na >= nb, long = aLong ? na : nb;
+      span = aLong ? nb : na;
+      for (let k = 0; k < r; k++) {
+        const oa = shuffle(range(na), rand), ob = shuffle(range(nb), rand);
+        for (let along = 0; along < long; along++) for (let across = 0; across < span; across++) {
+          const i = aLong ? along : across, j = aLong ? across : along;
+          place(k * span + across, along, { block: k, main: null, sa: k * na + i, sb: k * nb + j, a: oa[i], b: ob[j] });
+        }
+      }
+    } else if (spec.type === 'SSPLIT') {
+      const { nc } = dims(spec);
+      span = nc;
+      for (let k = 0; k < r; k++) shuffle(range(na), rand).forEach((a, m) => {
+        shuffle(range(nb), rand).forEach((b, s) => {
+          shuffle(range(nc), rand).forEach((c, u) => place(k * span + u, m * nb + s, { block: k, main: k * na + m, sub: k * na * nb + m * nb + s, a, b, c }));
+        });
+      });
     } else if (spec.type === 'CROSS') {
       const relabel = shuffle(range(t), rand), base = williams(t);
       const sequences = shuffle(range(r).map(i => base[i % base.length]), rand);
@@ -353,13 +392,12 @@
       throw new Error('Unknown design ' + spec.type);
     }
     plots.sort((p, q) => p.row - q.row || p.col - q.col);
-    plots.forEach((p, i) => { p.id = i + 1; });
-    return { plots, blockDir: dir, rows: Math.max(...plots.map(p => p.row)) + 1, cols: Math.max(...plots.map(p => p.col)) + 1 };
+    plots.forEach((p, i) => { p.id = i + 1; p.c = p.c || 0; });
+    return { plots, span, blockDir: dir, rows: Math.max(...plots.map(p => p.row)) + 1, cols: Math.max(...plots.map(p => p.col)) + 1 };
   }
 
-  const label = (spec, p) => spec.factors.length === 2
-    ? `${spec.factors[0].levels[p.a]}:${spec.factors[1].levels[p.b]}`
-    : spec.factors[0].levels[p.a];
+  const levelOf = (p, i) => [p.a, p.b, p.c][i];
+  const label = (spec, p) => spec.factors.map((f, i) => f.levels[levelOf(p, i)]).join(':');
 
   // ---------- checks on a layout ----------
   const groupBy = (arr, key) => {
@@ -408,6 +446,25 @@
       .map(e => e[1].sort((p, q) => alongOf(p) - alongOf(q)));
     const counts = range(t).map(i => plots.filter(p => trt(p) === i).length);
 
+    if (claim === 'STRIP' || claim === 'SSPLIT') {
+      const nc = Math.max(...plots.map(p => p.c || 0)) + 1;
+      const size = na * nb * nc;
+      const cell = p => `${p.a},${p.b},${p.c || 0}`;
+      const broken = (key, value) => [...groupBy(plots, key).values()].filter(g => new Set(g.map(value)).size > 1).flat();
+      [...groupBy(plots, p => p.block).values()].forEach((s, i) => {
+        if (s.length !== size || new Set(s.map(cell)).size !== size) add('error', `Block ${i + 1} does not hold every treatment combination exactly once.`, s.map(p => p.id));
+      });
+      const rules = claim === 'STRIP'
+        ? [[p => p.sa, p => p.a, `A strip of ${fa} holds more than one level. Each strip must get one level along its whole length.`],
+          [p => p.sb, p => p.b, `A strip of ${fb} holds more than one level. Each strip must get one level along its whole length.`]]
+        : [[p => p.main, p => p.a, `A main plot holds more than one level of ${fa}.`],
+          [p => p.sub, p => `${p.a},${p.b}`, `A subplot holds more than one level of ${fb}.`]];
+      for (const [key, value, text] of rules) {
+        const bad = broken(key, value);
+        if (bad.length) add('error', text, bad.map(p => p.id));
+      }
+      return issues;
+    }
     if (claim === 'CROSS') {
       const animals = [...groupBy(plots, p => p.col).entries()].sort((x, y) => x[0] - y[0]).map(e => e[1].sort((p, q) => p.row - q.row));
       const periods = [...groupBy(plots, p => p.row).values()];
@@ -528,9 +585,9 @@
 
   // ---------- ANOVA for balanced layouts ----------
   function anovaSkeleton(spec) {
-    const { na, nb } = dims(spec);
-    const t = na * nb, r = spec.r, N = t * r;
-    const fa = spec.factors[0].name, fb = spec.factors[1] ? spec.factors[1].name : '';
+    const { na, nb, nc } = dims(spec);
+    const t = na * nb * nc, r = spec.r, N = t * r;
+    const fa = spec.factors[0].name, fb = spec.factors[1] ? spec.factors[1].name : '', fc = spec.factors[2] ? spec.factors[2].name : '';
     const rows = [];
     const add = (key, source, df, extra) => rows.push(Object.assign({ key, source, df }, extra));
     if (spec.type === 'AUG') {
@@ -551,6 +608,32 @@
       return rows;
     }
     if (spec.type === 'CROSS') { add('col', 'Animals', r - 1); add('row', 'Periods', t - 1); }
+    if (spec.type === 'STRIP') {
+      add('block', 'Blocks', r - 1);
+      add('A', fa, na - 1, { error: 'Ea' });
+      add('Ea', `Error (a): ${fa} strips`, (r - 1) * (na - 1), { isError: true });
+      add('B', fb, nb - 1, { error: 'Eb' });
+      add('Eb', `Error (b): ${fb} strips`, (r - 1) * (nb - 1), { isError: true });
+      add('AB', `${fa} × ${fb}`, (na - 1) * (nb - 1), { error: 'Ec' });
+      add('Ec', 'Error (c): crossing units', (r - 1) * (na - 1) * (nb - 1), { isError: true });
+      add('total', 'Total', N - 1);
+      return rows;
+    }
+    if (spec.type === 'SSPLIT') {
+      add('block', 'Blocks', r - 1);
+      add('A', fa, na - 1, { error: 'Ea' });
+      add('Ea', 'Error (a): main plots', (r - 1) * (na - 1), { isError: true });
+      add('B', fb, nb - 1, { error: 'Eb' });
+      add('AB', `${fa} × ${fb}`, (na - 1) * (nb - 1), { error: 'Eb' });
+      add('Eb', 'Error (b): subplots', na * (nb - 1) * (r - 1), { isError: true });
+      add('C', fc, nc - 1, { error: 'Ec' });
+      add('AC', `${fa} × ${fc}`, (na - 1) * (nc - 1), { error: 'Ec' });
+      add('BC', `${fb} × ${fc}`, (nb - 1) * (nc - 1), { error: 'Ec' });
+      add('ABC', `${fa} × ${fb} × ${fc}`, (na - 1) * (nb - 1) * (nc - 1), { error: 'Ec' });
+      add('Ec', 'Error (c): sub-subplots', na * nb * (nc - 1) * (r - 1), { isError: true });
+      add('total', 'Total', N - 1);
+      return rows;
+    }
     if (spec.type === 'RBD' || spec.type === 'SPLIT_RBD') add('block', 'Blocks', r - 1);
     if (spec.type === 'LSD') { add('row', 'Rows', t - 1); add('col', 'Columns', t - 1); }
     if (spec.type.startsWith('SPLIT')) {
@@ -562,6 +645,12 @@
     } else {
       add('A', fa, na - 1, { error: 'E' });
       if (nb > 1) { add('B', fb, nb - 1, { error: 'E' }); add('AB', `${fa} × ${fb}`, (na - 1) * (nb - 1), { error: 'E' }); }
+      if (nc > 1) {
+        add('C', fc, nc - 1, { error: 'E' });
+        add('AC', `${fa} × ${fc}`, (na - 1) * (nc - 1), { error: 'E' });
+        add('BC', `${fb} × ${fc}`, (nb - 1) * (nc - 1), { error: 'E' });
+        add('ABC', `${fa} × ${fb} × ${fc}`, (na - 1) * (nb - 1) * (nc - 1), { error: 'E' });
+      }
       const used = rows.reduce((s, x) => s + x.df, 0);
       add('E', 'Error', N - 1 - used, { isError: true });
     }
@@ -585,20 +674,35 @@
   function anova(y, plots, spec) {
     const grand = y.reduce((s, v) => s + v, 0) / y.length;
     const ss = key => ssBetween(y, plots, key, grand);
-    const { nb } = dims(spec);
+    const { nb, nc } = dims(spec);
     const table = anovaSkeleton(spec).map(row => Object.assign({}, row));
     const val = {};
     val.total = y.reduce((s, v) => s + (v - grand) ** 2, 0);
     val.A = ss(p => p.a);
     val.B = nb > 1 ? ss(p => p.b) : 0;
     val.AB = nb > 1 ? ss(p => p.a * 1000 + p.b) - val.A - val.B : 0;
-    if (spec.type === 'RBD' || spec.type === 'SPLIT_RBD') val.block = ss(p => p.block);
+    if (['RBD', 'SPLIT_RBD', 'STRIP', 'SSPLIT'].includes(spec.type)) val.block = ss(p => p.block);
+    if (nc > 1) {
+      val.C = ss(p => p.c);
+      val.AC = ss(p => p.a * 1000 + p.c) - val.A - val.C;
+      val.BC = ss(p => p.b * 1000 + p.c) - val.B - val.C;
+      val.ABC = ss(p => (p.a * 1000 + p.b) * 1000 + p.c) - val.A - val.B - val.C - val.AB - val.AC - val.BC;
+    }
     if (spec.type === 'LSD' || spec.type === 'CROSS') { val.row = ss(p => p.row); val.col = ss(p => p.col); }
     if (spec.type.startsWith('SPLIT')) {
       val.Ea = ss(p => p.main) - val.A - (val.block || 0);
       val.Eb = val.total - ss(p => p.main) - val.B - val.AB;
+    } else if (spec.type === 'STRIP') {
+      val.Ea = ss(p => p.sa) - val.A - val.block;
+      val.Eb = ss(p => p.sb) - val.B - val.block;
+      val.Ec = val.total - val.block - val.A - val.Ea - val.B - val.Eb - val.AB;
+    } else if (spec.type === 'SSPLIT') {
+      const mains = ss(p => p.main), subs = ss(p => p.sub);
+      val.Ea = mains - val.A - val.block;
+      val.Eb = subs - mains - val.B - val.AB;
+      val.Ec = val.total - subs - val.C - val.AC - val.BC - val.ABC;
     } else {
-      val.E = val.total - val.A - val.B - val.AB - (val.block || 0) - (val.row || 0) - (val.col || 0);
+      val.E = val.total - val.A - val.B - val.AB - (val.C || 0) - (val.AC || 0) - (val.BC || 0) - (val.ABC || 0) - (val.block || 0) - (val.row || 0) - (val.col || 0);
     }
     const byKey = {};
     for (const row of table) { row.ss = val[row.key]; row.ms = row.ss / row.df; byKey[row.key] = row; }
@@ -619,7 +723,9 @@
         { id: 'ignorePeriods', title: 'Periods left out of the analysis' }];
     }
     const list = [];
-    const blocked = spec.type === 'RBD' || spec.type === 'SPLIT_RBD';
+    const blocked = ['RBD', 'SPLIT_RBD', 'STRIP', 'SSPLIT'].includes(spec.type);
+    if (spec.type === 'STRIP') list.push({ id: 'splitAsFactorial', title: 'Strip plot analysed as an ordinary factorial RBD' });
+    if (spec.type === 'SSPLIT') list.push({ id: 'splitAsFactorial', title: 'Split-split plot analysed as an ordinary factorial RBD' });
     if (spec.type === 'SPLIT_RBD') list.push({ id: 'splitAsFactorial', title: 'Split plot analysed as an ordinary factorial RBD' });
     if (spec.type === 'SPLIT_CRD') list.push({ id: 'splitAsFactorial', title: 'Split plot analysed as an ordinary factorial CRD' });
     if (blocked && !spec.livestock && (spec.gradient === 'x' || spec.gradient === 'y')) list.push({ id: 'wrongBlocks', title: 'Blocks laid along the gradient instead of across it' });
@@ -633,9 +739,9 @@
   function simulate(spec, scenarioId, opt) {
     const o = Object.assign({ nsim: 2000, gradient: 3, mainSD: 1, effect: 1.5, samples: 5, sampleSD: 1, animalSD: 2, alpha: 0.05, seed: 1 }, opt);
     const rand = rng(o.seed);
-    const { na, nb } = dims(spec);
-    const terms = nb > 1 ? ['A', 'B', 'AB'] : ['A'];
-    const names = { A: spec.factors[0].name, B: spec.factors[1] && spec.factors[1].name, AB: 'Interaction' };
+    const { na, nb, nc } = dims(spec);
+    const terms = nc > 1 ? ['A', 'B', 'C'] : nb > 1 ? ['A', 'B', 'AB'] : ['A'];
+    const names = { A: spec.factors[0].name, B: spec.factors[1] && spec.factors[1].name, C: spec.factors[2] && spec.factors[2].name, AB: 'Interaction' };
     const result = {};
     for (const k of terms) result[k] = { name: names[k], fpRight: 0, fpWrong: 0, powRight: 0, powWrong: 0 };
 
@@ -646,6 +752,7 @@
         e += p.b === 0 ? o.effect : 0;
         e += o.effect * ((p.a === 0 ? 1 : 0) - 1 / na) * ((p.b === 0 ? 1 : 0) - 1 / nb) * 2;
       }
+      if (nc > 1 && p.c === 0) e += o.effect;
       return e;
     };
     const usesX = spec.gradient === 'x' || spec.gradient === 'both';
@@ -664,29 +771,36 @@
     for (let s = 0; s < o.nsim; s++) {
       const layout = makeLayout(spec, rand);
       const plots = layout.plots;
-      const mainErr = new Map();
-      const noise = plots.map(p => {
-        let v = normal(rand);
-        if (p.main !== null) {
-          if (!mainErr.has(p.main)) mainErr.set(p.main, normal(rand) * o.mainSD);
-          v += mainErr.get(p.main);
+      // Every larger unit (main plot, subplot or strip) adds its own variation.
+      // It follows the unit, not the plot's place in the list, which changes when the layout is turned.
+      const own = plots.map(() => normal(rand));
+      const unitErr = new Map();
+      const unitNoise = list => list.map((p, i) => {
+        let v = own[i];
+        for (const key of ['main', 'sub', 'sa', 'sb']) {
+          if (p[key] === null || p[key] === undefined) continue;
+          const id = `${key}${p[key]}`;
+          if (!unitErr.has(id)) unitErr.set(id, normal(rand) * o.mainSD);
+          v += unitErr.get(id);
         }
         return v;
       });
+      const noise = unitNoise(plots);
       if (spec.type === 'CROSS') {
         const animal = range(spec.r).map(() => normal(rand) * o.animalSD);
         plots.forEach((p, i) => { noise[i] += animal[p.col]; });
       }
-      let wrongLayout = null;
+      let wrongLayout = null, wrongNoise = null;
       if (scenarioId === 'wrongBlocks') {
         wrongLayout = makeLayout(spec, rand, layout.blockDir === 'columns' ? 'rows' : 'columns');
+        wrongNoise = unitNoise(wrongLayout.plots);
       }
       const within = scenarioId === 'pseudo'
         ? plots.map(() => range(o.samples).map(() => normal(rand) * o.sampleSD)) : null;
 
       for (const hasEffect of [false, true]) {
-        const response = (lay, p, i) => field(lay, p) + noise[i] + (hasEffect ? effect(p) : 0);
-        const y = plots.map((p, i) => response(layout, p, i));
+        const response = (lay, p, e) => field(lay, p) + e + (hasEffect ? effect(p) : 0);
+        const y = plots.map((p, i) => response(layout, p, noise[i]));
         let right, wrong;
         if (scenarioId === 'pseudo') {
           const means = y.map((v, i) => v + within[i].reduce((a, b) => a + b, 0) / o.samples);
@@ -695,10 +809,10 @@
         } else {
           right = anova(y, plots, spec);
           if (scenarioId === 'splitAsFactorial') {
-            const flat = Object.assign({}, spec, { type: spec.type === 'SPLIT_RBD' ? 'RBD' : 'CRD' });
+            const flat = Object.assign({}, spec, { type: spec.type === 'SPLIT_CRD' ? 'CRD' : 'RBD' });
             wrong = anova(y, plots, flat);
           } else if (scenarioId === 'wrongBlocks') {
-            wrong = anova(wrongLayout.plots.map((p, i) => response(wrongLayout, p, i)), wrongLayout.plots, spec);
+            wrong = anova(wrongLayout.plots.map((p, i) => response(wrongLayout, p, wrongNoise[i])), wrongLayout.plots, spec);
           } else if (scenarioId === 'ignoreBlocks') {
             wrong = ignore(right, ['block']);
           } else if (scenarioId === 'ignoreColumns' || scenarioId === 'ignoreAnimals') {
@@ -786,8 +900,21 @@
    * mean for each replication. varFactor: variance of a difference between two
    * means is varFactor × error variance / (perRep × replications). */
   function comparisons(spec) {
-    const { na, nb } = dims(spec);
+    const { na, nb, nc } = dims(spec);
     const f = spec.factors;
+    if (spec.type === 'STRIP') {
+      return [
+        { id: 'A', label: `Two levels of ${f[0].name}`, errorKey: 'Ea', levels: na, variance: r => 2 / (r * nb), cvKey: 'cvMain', cvLabel: 'Usual CV% of error (a)' },
+        { id: 'B', label: `Two levels of ${f[1].name}`, errorKey: 'Eb', levels: nb, variance: r => 2 / (r * na), cvKey: 'cvSub', cvLabel: 'Usual CV% of error (b)' }
+      ];
+    }
+    if (spec.type === 'SSPLIT') {
+      return [
+        { id: 'C', label: `Two levels of ${f[2].name} (sub-subplot factor)`, errorKey: 'Ec', levels: nc, variance: r => 2 / (r * na * nb), cvKey: 'cv', cvLabel: 'Usual CV% of error (c)' },
+        { id: 'B', label: `Two levels of ${f[1].name} (subplot factor)`, errorKey: 'Eb', levels: nb, variance: r => 2 / (r * na * nc), cvKey: 'cvSub', cvLabel: 'Usual CV% of error (b)' },
+        { id: 'A', label: `Two levels of ${f[0].name} (main-plot factor)`, errorKey: 'Ea', levels: na, variance: r => 2 / (r * nb * nc), cvKey: 'cvMain', cvLabel: 'Usual CV% of error (a)' }
+      ];
+    }
     if (spec.type === 'AUG') {
       const b = spec.blocks, c = spec.checks;
       return [
@@ -805,7 +932,7 @@
     if (spec.type.startsWith('SPLIT')) {
       return [
         { id: 'B', label: `Two levels of ${f[1].name} (subplot factor)`, errorKey: 'Eb', levels: nb, variance: r => 2 / (r * na) },
-        { id: 'A', label: `Two levels of ${f[0].name} (main-plot factor)`, errorKey: 'Ea', levels: na, variance: r => 2 / (r * nb), main: true },
+        { id: 'A', label: `Two levels of ${f[0].name} (main-plot factor)`, errorKey: 'Ea', levels: na, variance: r => 2 / (r * nb), cvKey: 'cvMain' },
         { id: 'BinA', label: `Two levels of ${f[1].name} at the same level of ${f[0].name}`, errorKey: 'Eb', variance: r => 2 / r }
       ];
     }
@@ -836,7 +963,7 @@
     if (!(opt.usual > 0 && opt.diff > 0 && opt.cv > 0)) return null;
     const list = comparisons(spec);
     const cmp = list.find(c => c.id === opt.compare) || list[0];
-    const cv = cmp.main ? opt.cvMain : opt.cv;
+    const cv = opt[cmp.cvKey || 'cv'];
     if (!(cv > 0)) return null;
     const sd = cv * opt.usual / 100;
     const rows = repChoices(spec).map(n => {
@@ -863,6 +990,12 @@
     const { na, nb } = dims(spec);
     const f = spec.factors;
     const list = x => `${x.name} (${x.levels.length} levels: ${x.levels.join(', ')})`;
+    if (spec.type === 'STRIP') {
+      return `The experiment studied two factors, ${list(f[0])} and ${list(f[1])}, in a strip-plot design with ${spec.r} blocks. Within each block, levels of ${f[0].name} were randomised to strips running in one direction and levels of ${f[1].name}, independently, to strips running across them. The randomisation used seed ${seed}. Data are to be analysed by analysis of variance with separate error terms for ${f[0].name}, ${f[1].name} and their interaction.`;
+    }
+    if (spec.type === 'SSPLIT') {
+      return `The experiment studied three factors, ${list(f[0])}, ${list(f[1])} and ${list(f[2])}, in a split-split-plot design with ${spec.r} blocks. ${f[0].name} was randomised to main plots within each block, ${f[1].name} to subplots within each main plot, and ${f[2].name} to sub-subplots within each subplot. The randomisation used seed ${seed}. Data are to be analysed by analysis of variance with separate main-plot, subplot and sub-subplot error terms.`;
+    }
     if (spec.type === 'AUG') {
       return `${na - spec.checks} new lines were evaluated with ${spec.checks} check varieties (${f[0].levels.slice(0, spec.checks).join(', ')}) in an augmented block design with ${spec.blocks} blocks. Every block held all checks, each new line was grown in a single plot, and the order of entries within each block was randomised. The randomisation used seed ${seed}. Line values are to be adjusted for block effects estimated from the checks.`;
     }
