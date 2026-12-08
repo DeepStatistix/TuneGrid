@@ -758,6 +758,106 @@
     return { kind: 'small', row: pick(() => true, loss) };
   }
 
+  // ---------- how many replications ----------
+  /* Upper 5% point (or alpha) of the F distribution, by bisection. */
+  function fCrit(df1, df2, alpha) {
+    let lo = 0, hi = 1;
+    while (pF(hi, df1, df2) > alpha) hi *= 2;
+    for (let i = 0; i < 80; i++) {
+      const mid = (lo + hi) / 2;
+      if (pF(mid, df1, df2) > alpha) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+
+  /* P(noncentral F > crit): a Poisson mixture of incomplete beta functions. */
+  function ncfPower(crit, df1, df2, lambda) {
+    const x = df1 * crit / (df1 * crit + df2), half = lambda / 2;
+    const mode = Math.floor(half), reach = Math.ceil(10 * Math.sqrt(half + 1)) + 10;
+    let total = 0;
+    for (let j = Math.max(0, mode - reach); j <= mode + reach; j++) {
+      const weight = half === 0 ? (j === 0 ? 1 : 0) : Math.exp(-half + j * Math.log(half) - lnGamma(j + 1));
+      if (weight > 1e-15) total += weight * (1 - incBeta(df1 / 2 + j, df2 / 2, x));
+    }
+    return Math.min(1, total);
+  }
+
+  /* The comparisons a researcher can plan for. perRep: observations behind one
+   * mean for each replication. varFactor: variance of a difference between two
+   * means is varFactor × error variance / (perRep × replications). */
+  function comparisons(spec) {
+    const { na, nb } = dims(spec);
+    const f = spec.factors;
+    if (spec.type === 'AUG') {
+      const b = spec.blocks, c = spec.checks;
+      return [
+        { id: 'lineCheck', label: 'A new line against a check', variance: n => (n + 1) * (c + 1) / (n * c) },
+        { id: 'lines', label: 'Two new lines from different blocks', variance: () => 2 * (1 + 1 / c) },
+        { id: 'checks', label: 'Two checks', variance: n => 2 / n }
+      ].map(x => Object.assign(x, { errorKey: 'E', blocks: b }));
+    }
+    if (spec.type === 'ALPHA') {
+      const v = na, s = v / spec.blockSize;
+      // best possible average efficiency of a resolvable incomplete-block design
+      const eff = r => (v - 1) * (r - 1) / ((v - 1) * (r - 1) + r * (s - 1));
+      return [{ id: 'A', label: 'Two entries', errorKey: 'E', levels: v, variance: r => 2 / (r * eff(r)) }];
+    }
+    if (spec.type.startsWith('SPLIT')) {
+      return [
+        { id: 'B', label: `Two levels of ${f[1].name} (subplot factor)`, errorKey: 'Eb', levels: nb, variance: r => 2 / (r * na) },
+        { id: 'A', label: `Two levels of ${f[0].name} (main-plot factor)`, errorKey: 'Ea', levels: na, variance: r => 2 / (r * nb), main: true },
+        { id: 'BinA', label: `Two levels of ${f[1].name} at the same level of ${f[0].name}`, errorKey: 'Eb', variance: r => 2 / r }
+      ];
+    }
+    if (nb === 1) return [{ id: 'A', label: `Two levels of ${f[0].name}`, errorKey: 'E', levels: na, variance: r => 2 / r }];
+    return [
+      { id: 'A', label: `Two levels of ${f[0].name}`, errorKey: 'E', levels: na, variance: r => 2 / (r * nb) },
+      { id: 'B', label: `Two levels of ${f[1].name}`, errorKey: 'E', levels: nb, variance: r => 2 / (r * na) },
+      { id: 'AB', label: 'Two particular combinations', errorKey: 'E', variance: r => 2 / r }
+    ];
+  }
+
+  /* Replication numbers (blocks for augmented, animals for change-over) to try. */
+  function repChoices(spec) {
+    const { na, nb } = dims(spec);
+    if (spec.type === 'LSD') return [spec.r];
+    if (spec.type === 'AUG') return range(19).map(i => i + 2).filter(b => b <= na - spec.checks);
+    if (spec.type === 'ALPHA') return [2, 3, 4];
+    if (spec.type === 'CROSS') {
+      const base = williams(na * nb).length, first = na * nb === 2 ? 4 : base;
+      return range(48).map(i => i + 1).filter(n => n >= first && n % base === 0);
+    }
+    return range(49).map(i => i + 2);
+  }
+
+  /* o: {usual, diff, cv, cvMain, compare, target, minDf, alpha} */
+  function planReps(spec, o) {
+    const opt = Object.assign({ target: 0.8, minDf: 12, alpha: 0.05 }, o);
+    if (!(opt.usual > 0 && opt.diff > 0 && opt.cv > 0)) return null;
+    const list = comparisons(spec);
+    const cmp = list.find(c => c.id === opt.compare) || list[0];
+    const cv = cmp.main ? opt.cvMain : opt.cv;
+    if (!(cv > 0)) return null;
+    const sd = cv * opt.usual / 100;
+    const rows = repChoices(spec).map(n => {
+      const trial = Object.assign({}, spec, spec.type === 'AUG' ? { blocks: n } : { r: n });
+      const df = anovaSkeleton(trial).find(x => x.key === cmp.errorKey).df;
+      if (df < 1) return null;
+      const se = sd * Math.sqrt(cmp.variance(n));
+      const lambda = (opt.diff / se) ** 2;
+      const t2 = fCrit(1, df, opt.alpha);
+      return {
+        n, df, se, cd: Math.sqrt(t2) * se,
+        pair: ncfPower(t2, 1, df, lambda),
+        // F test of the whole factor, when the two differ by diff and the rest lie midway
+        overall: cmp.levels > 2 && spec.type !== 'AUG' && spec.type !== 'ALPHA' ? ncfPower(fCrit(cmp.levels - 1, df, opt.alpha), cmp.levels - 1, df, lambda) : null
+      };
+    }).filter(Boolean);
+    const enough = rows.find(r => r.pair >= opt.target && r.df >= opt.minDf) || null;
+    const power = rows.find(r => r.pair >= opt.target) || null;
+    return { rows, compare: cmp, enough, power };
+  }
+
   // ---------- text for the field kit ----------
   function methodsText(spec, seed, unit) {
     const { na, nb } = dims(spec);
@@ -789,7 +889,7 @@
     return text;
   }
 
-  const api = { rng, pF, recommend, designTitle, makeLayout, correctBlockDir, label, checkLayout, parseGrid, anovaSkeleton, anova, scenarios, simulate, williams, recommendLivestock, recommendBreeding, effectSize, headline, methodsText, dims };
+  const api = { rng, pF, recommend, designTitle, makeLayout, correctBlockDir, label, checkLayout, parseGrid, anovaSkeleton, anova, scenarios, simulate, fCrit, ncfPower, comparisons, planReps, williams, recommendLivestock, recommendBreeding, effectSize, headline, methodsText, dims };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DOE = api;
 })(this);

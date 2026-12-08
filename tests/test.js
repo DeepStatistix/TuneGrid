@@ -147,6 +147,26 @@ for (const [v, k, r] of [[25, 5, 2], [25, 5, 3], [30, 5, 3], [36, 4, 3], [48, 6,
   console.log(`alpha v=${v} k=${k} r=${r}: a pair meets at most ${rec.spec.array.max || 1} time(s)`);
 }
 
+// ---- replication calculator ----
+assert.ok(Math.abs(DOE.fCrit(1, 10, 0.05) - 4.9646) < 1e-3);
+assert.ok(Math.abs(DOE.ncfPower(DOE.fCrit(3, 20, 0.05), 3, 20, 0) - 0.05) < 1e-9);
+const want = { usual: 40, diff: 6, cv: 10, cvMain: 15, compare: 'A' };
+const powerCases = [];
+for (const spec of specs.concat([breed({}).spec, breed({ replicated: true, lines: 22, checks: ['C1', 'C2'], blockSize: 4 }).spec])) {
+  for (const c of DOE.comparisons(spec)) {
+    const plan = DOE.planReps(spec, Object.assign({}, want, { compare: c.id }));
+    assert.ok(plan.rows.length > 0, spec.type);
+    plan.rows.forEach((r, i) => {
+      if (i) assert.ok(r.pair >= plan.rows[i - 1].pair - 1e-9, `${spec.type} ${c.id}: power must not fall with replication`);
+      assert.ok(r.pair > 0 && r.pair <= 1);
+    });
+    if (plan.enough) assert.ok(plan.enough.pair >= 0.8 && plan.enough.df >= 12);
+    for (const r of plan.rows.slice(0, 5)) powerCases.push({ df: r.df, se: r.se, diff: want.diff, pair: r.pair, cd: r.cd, overall: r.overall, levels: c.levels || null });
+  }
+}
+assert.strictEqual(DOE.planReps(specs[0], { usual: 0, diff: 1, cv: 10 }), null);
+if (process.argv[3]) fs.writeFileSync(path.resolve(process.argv[3]), JSON.stringify(powerCases));
+
 // export one data set per design for the independent statsmodels cross-check
 specs.push(stock({ factors: [A(4)], repeatable: true, animals: 8 }).spec);
 const out = specs.map((spec, k) => {

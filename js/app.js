@@ -95,6 +95,7 @@
         `<div class="stats">${tiles.join('')}${tile(errors, 'error df')}</div>` +
         `<ul class="why">${rec.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` +
         rec.warnings.map(w => msg('warn', w)).join('') +
+        `<p><button type="button" class="primary" id="openplan">How many ${spec.type === 'AUG' ? 'blocks' : spec.type === 'CROSS' ? 'animals' : 'replications'} do I need?</button></p>` +
         `<h3>ANOVA you will get</h3>${skeletonTable(spec)}`;
       $('preview').classList.add('anim');
       $('preview').innerHTML = fieldSVG(rec.spec, state.layout, { gradient: rec.spec.gradient });
@@ -573,7 +574,7 @@
 
   // ---------- wiring ----------
   function showTab(name) {
-    const tab = name === 'cost' && state.cost ? state.cost.from : name;
+    const tab = name === 'cost' && state.cost ? state.cost.from : name === 'plan' ? 'describe' : name;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === name));
   }
@@ -589,7 +590,7 @@
     if ($('cfield').innerHTML) runCheck();
   }
   document.querySelectorAll('.viewswitch button').forEach(b => { b.onclick = () => setView(b.dataset.view); });
-  window.DOEView = { showTab };
+  window.DOEView = { showTab, spec: () => (state.rec && state.rec.ok ? state.rec.spec : null) };
   $('form').addEventListener('input', update);
   update();
 

@@ -11,6 +11,10 @@ Open `index.html` in a browser. There is nothing to install, and it works offlin
 3. **Check my layout**: paste a layout and the name you gave it; structural faults are listed.
 4. **Field kit**: data sheet (CSV), field plan (SVG), labels, ANOVA skeleton and a methods paragraph.
 
+**How many replications do I need?** opens from the recommendation. From the usual value, the difference
+worth detecting and CV% it gives replications (blocks for augmented, animals for change-over), error df,
+critical difference and the chance of detection, and can apply the number to the design.
+
 **What does this cost me?** opens from a warning (or from the buttons under the layout). It simulates
 trials like the user's and answers in "so many of 100 researchers". Optional inputs are the usual value,
 the difference that matters and CV%. Sliders and full charts are under *Advanced*.
@@ -42,6 +46,13 @@ repeated measures, pooled (multi-location or multi-season) analysis, more than t
 ```
 node tests/test.js anova.json
 python tests/crosscheck.py anova.json
+```
+
+Power and critical differences against `scipy`:
+
+```
+node tests/test.js anova.json power.json
+python tests/powercheck.py power.json
 ```
 
 ## Before real use
