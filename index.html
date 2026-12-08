@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design of Experiments Guide (prototype)</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>Design of Experiments Guide <span>prototype</span></h1>
+  <p>Describe your situation, see the layout, and take a field plan with you.</p>
+  <nav id="tabs">
+    <button data-tab="describe" class="on">1. Your situation</button>
+    <button data-tab="layout">2. Layout</button>
+    <button data-tab="cost">3. Cost of being wrong</button>
+    <button data-tab="check">4. Check my layout</button>
+    <button data-tab="kit">5. Field kit</button>
+  </nav>
+</header>
+
+<main>
+  <section id="describe" class="on">
+    <div class="two">
+      <form id="form" onsubmit="return false">
+        <label>Where is the experiment?
+          <select id="setting">
+            <option value="field">Field</option>
+            <option value="greenhouse">Greenhouse</option>
+            <option value="lab">Laboratory</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>What are you comparing?</legend>
+          <label>Factor name <input id="f1name" value="Nitrogen"></label>
+          <label>Its levels (comma separated) <input id="f1levels" value="N0, N40, N80"></label>
+          <label class="inline"><input type="checkbox" id="two" checked> I have a second factor</label>
+          <div id="second">
+            <label>Second factor name <input id="f2name" value="Variety"></label>
+            <label>Its levels <input id="f2levels" value="V1, V2, V3, V4"></label>
+            <label>Is one factor hard to apply to a single small <span class="unit">plot</span>? (irrigation, tillage, temperature chamber)
+              <select id="hard">
+                <option value="-1">No, both can be applied to each one separately</option>
+                <option value="0">Yes, the first factor</option>
+                <option value="1">Yes, the second factor</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+        <label>Does anything change steadily across your <span class="unit">plot</span>s? <small id="gradhint"></small>
+          <select id="gradient">
+            <option value="none">No, they are all alike</option>
+            <option value="x" selected>Yes, from west to east (left to right)</option>
+            <option value="y">Yes, from north to south (top to bottom)</option>
+            <option value="both">Yes, in both directions</option>
+          </select>
+        </label>
+        <label>Replications <input id="reps" type="number" min="2" max="10" value="3"></label>
+      </form>
+      <div id="advice" class="card"></div>
+    </div>
+  </section>
+
+  <section id="layout">
+    <div class="bar">
+      <button id="rerandom">New randomisation</button>
+      <label class="inline">Seed <input id="seed" type="number" min="1" value="2026"></label>
+      <button id="rotate">Rotate blocks</button>
+      <span class="hint">Drag one <span class="unit">plot</span> onto another to swap their treatments.</span>
+    </div>
+    <div id="verdict"></div>
+    <div id="field" class="card scroll"></div>
+  </section>
+
+  <section id="cost">
+    <p>The computer runs your design thousands of times, once analysed correctly and once with a mistake. With no real effect, a sound test says “significant” about 5% of the time. These are simulated data, not your data.</p>
+    <div class="bar">
+      <label>Mistake <select id="scenario"></select></label>
+      <label>Gradient strength <input id="sgrad" type="range" min="0" max="6" step="0.5" value="3"><output></output></label>
+      <label>Main-plot noise <input id="smain" type="range" min="0" max="3" step="0.25" value="1"><output></output></label>
+      <label>True effect size <input id="seffect" type="range" min="0.5" max="3" step="0.25" value="1.5"><output></output></label>
+      <button id="run" class="primary">Run simulation</button>
+    </div>
+    <p class="hint">Sizes are in multiples of the ordinary <span class="unit">plot</span>-to-<span class="unit">plot</span> standard deviation.</p>
+    <div id="results"></div>
+  </section>
+
+  <section id="check">
+    <p>Type or paste the layout exactly as it was on the ground: one line per row, cells separated by commas (or paste from Excel). For two factors write each cell as <code>first:second</code>.</p>
+    <div class="bar">
+      <label>What did you call it?
+        <select id="claim">
+          <option value="CRD">CRD</option>
+          <option value="RBD" selected>RBD (including factorial in RBD)</option>
+          <option value="LSD">Latin square</option>
+          <option value="SPLIT_RBD">Split plot in blocks</option>
+          <option value="SPLIT_CRD">Split plot without blocks</option>
+        </select>
+      </label>
+      <label>Each block is a
+        <select id="cdir">
+          <option value="rows">row</option>
+          <option value="columns">column</option>
+        </select>
+      </label>
+      <button id="docheck" class="primary">Check</button>
+      <button id="example">Load an example</button>
+    </div>
+    <textarea id="grid" rows="7" spellcheck="false" placeholder="T1, T2, T3, T4&#10;T3, T1, T4, T2&#10;T2, T4, T1, T3"></textarea>
+    <div id="cverdict"></div>
+    <div id="cfield" class="scroll"></div>
+  </section>
+
+  <section id="kit">
+    <div class="bar">
+      <button id="csv" class="primary">Download data sheet (CSV)</button>
+      <button id="svg">Download field plan (SVG)</button>
+      <button id="print">Print plan and labels</button>
+    </div>
+    <div id="kitbody"></div>
+  </section>
+</main>
+
+<footer>Prototype for review. It covers CRD, RBD, Latin square, factorial and split plot with balanced replication. Confirm any design with a statistician before sowing.</footer>
+
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
