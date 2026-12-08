@@ -190,3 +190,7 @@ footer { color: var(--ink2); font-size: .8rem; padding: 20px 18px; }
   section { display: none !important; }
   #kit { display: block !important; }
 }
+footer p { margin: 0 0 6px; }
+footer a { color: var(--accent); }
+.credit { border-top: 1px solid var(--line); padding-top: 10px; }
+.credit span::before { content: "·"; margin: 0 8px; color: var(--ink2); }
