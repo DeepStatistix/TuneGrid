@@ -56,6 +56,16 @@ assert.strictEqual(check('A,B,C\nB,C,A\nC,A,B', 'LSD', 'rows'), '');
 assert.match(check('a:1,a:2,a:3,b:2,b:1,b:3\nb:3,b:1,b:2,a:1,a:3,a:2\na:2,a:3,a:1,b:1,b:2,b:3', 'RBD', 'rows'), /looks like a split plot/);
 assert.match(check('a:1,b:2,a:3,b:1\nb:3,a:2,b:4,a:4', 'SPLIT_RBD', 'rows'), /more than one level/);
 
+// plain-language helpers
+assert.strictEqual(DOE.effectSize(40, 6, 10), 1.5);
+assert.strictEqual(DOE.effectSize(0, 6, 10), null);
+const row = (key, fpWrong, powRight, powWrong) => ({ key, fpRight: 0.05, fpWrong, powRight, powWrong });
+assert.strictEqual(DOE.headline([row('A', 0.34, 0.2, 0.7), row('B', 0.01, 0.85, 0.6)]).kind, 'falseAlarm');
+assert.strictEqual(DOE.headline([row('A', 0.05, 0.9, 0.85), row('B', 0.05, 0.85, 0.5)]).row.key, 'B');
+assert.strictEqual(DOE.headline([row('A', 0.05, 0.8, 0.79)]).kind, 'small');
+
+assert.strictEqual(DOE.headline([row('A', 0.05, 0.9, 0.7), row('AB', 0.05, 0.7, 0.3)]).row.key, 'A');
+
 // F distribution against known 5% points
 for (const [F, d1, d2] of [[4.9646, 1, 10], [3.0984, 3, 20], [2.6030, 5, 25]]) {
   assert.ok(Math.abs(DOE.pF(F, d1, d2) - 0.05) < 1e-4, `pF(${F},${d1},${d2}) = ${DOE.pF(F, d1, d2)}`);

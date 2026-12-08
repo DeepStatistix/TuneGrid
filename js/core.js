@@ -235,7 +235,7 @@
    * plots need row, col, a, b; block and main are derived from blockDir. */
   function checkLayout(plots, claim, blockDir, na, nb, names) {
     const issues = [];
-    const add = (level, text, cells) => issues.push({ level, text, cells: cells || [] });
+    const add = (level, text, cells, extra) => issues.push(Object.assign({ level, text, cells: cells || [] }, extra));
     const t = na * nb;
     const fa = (names && names[0]) || 'factor A';
     const fb = (names && names[1]) || 'factor B';
@@ -262,10 +262,10 @@
       const orders = new Set(strips.map(s => s.map(trt).join(',')));
       if (orders.size === 1) add('error', 'Every block has the treatments in the same order. The layout is systematic, not randomised.');
       if (na > 1 && nb > 1 && strips.every(s => s.length === t)) {
-        for (const [key, name, outer, inner] of [[p => p.a, fa, na, nb], [p => p.b, fb, nb, na]]) {
+        for (const [key, name, outer, inner, which] of [[p => p.a, fa, na, nb, 0], [p => p.b, fb, nb, na, 1]]) {
           if (strips.every(s => levelsAreContiguous(s, key))) {
             const pr = chanceGrouped(outer, inner, strips.length);
-            if (pr < 0.01) add('error', `In every block, units with the same level of ${name} sit together. Independent randomisation would do this with probability ${pr.toExponential(1)}. This looks like a split plot with ${name} on main plots: if ${name} was applied to the whole group at once, analyse it as a split plot with two error terms.`);
+            if (pr < 0.01) add('error', `In every block, units with the same level of ${name} sit together. Independent randomisation would do this with probability ${pr.toExponential(1)}. This looks like a split plot with ${name} on main plots: if ${name} was applied to the whole group at once, analyse it as a split plot with two error terms.`, [], { code: 'looksSplit', factor: which });
           }
         }
       }
@@ -501,6 +501,31 @@
     return meansTable.filter(r => r.error).map(r => ({ key: r.key, p: pF(r.ms * m / (ssE / dfE), r.df, dfE) }));
   }
 
+  // ---------- plain-language summary of a simulation ----------
+  /* Effect in units of the plot-to-plot standard deviation, from numbers a
+   * researcher knows: usual value, difference that matters, CV%. */
+  function effectSize(usual, difference, cv) {
+    if (!(usual > 0 && difference > 0 && cv > 0)) return null;
+    return (100 * difference / usual) / cv;
+  }
+
+  /* Picks the one story worth telling from the simulation rows. A main factor is
+   * preferred over the interaction, which is harder to explain. */
+  function headline(rows) {
+    const pick = (test, score) => {
+      const hit = rows.filter(test);
+      if (!hit.length) return null;
+      const main = hit.filter(r => r.key !== 'AB');
+      return (main.length ? main : hit).reduce((best, r) => (score(r) > score(best) ? r : best));
+    };
+    const alarm = pick(r => r.fpWrong > 0.075, r => r.fpWrong);
+    if (alarm) return { kind: 'falseAlarm', row: alarm };
+    const loss = r => r.powRight - r.powWrong;
+    const missed = pick(r => loss(r) > 0.05, loss);
+    if (missed) return { kind: 'missed', row: missed };
+    return { kind: 'small', row: pick(() => true, loss) };
+  }
+
   // ---------- text for the field kit ----------
   function methodsText(spec, seed, unit) {
     const { na, nb } = dims(spec);
@@ -523,7 +548,7 @@
     return text;
   }
 
-  const api = { rng, pF, recommend, designTitle, makeLayout, correctBlockDir, label, checkLayout, parseGrid, anovaSkeleton, anova, scenarios, simulate, methodsText, dims };
+  const api = { rng, pF, recommend, designTitle, makeLayout, correctBlockDir, label, checkLayout, parseGrid, anovaSkeleton, anova, scenarios, simulate, effectSize, headline, methodsText, dims };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DOE = api;
 })(this);

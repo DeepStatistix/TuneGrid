@@ -8,9 +8,12 @@ Open `index.html` in a browser. There is nothing to install, and it works offlin
 
 1. **Your situation**: asks about factors, units, gradients and hard-to-apply factors, then recommends a design and says why.
 2. **Layout**: draws the randomised layout with the gradient. Rotate the blocks or drag units to see which rules break.
-3. **Cost of being wrong**: simulates the design analysed correctly and with a common mistake (false alarms and power).
-4. **Check my layout**: paste a layout and the name you gave it; structural faults are listed.
-5. **Field kit**: data sheet (CSV), field plan (SVG), labels, ANOVA skeleton and a methods paragraph.
+3. **Check my layout**: paste a layout and the name you gave it; structural faults are listed.
+4. **Field kit**: data sheet (CSV), field plan (SVG), labels, ANOVA skeleton and a methods paragraph.
+
+**What does this cost me?** opens from a warning (or from the buttons under the layout). It simulates
+trials like the user's and answers in "so many of 100 researchers". Optional inputs are the usual value,
+the difference that matters and CV%. Sliders and full charts are under *Advanced*.
 
 ## Scope
 

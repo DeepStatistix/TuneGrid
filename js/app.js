@@ -9,7 +9,7 @@
     lab: { unit: 'unit', hint: 'For example shelf temperature, position in an incubator, run order.' }
   };
 
-  const state = { rec: null, layout: null, edited: false, seed: 2026 };
+  const state = { rec: null, layout: null, edited: false, seed: 2026, cost: null, claimed: null };
   const unit = () => SETTINGS[$('setting').value].unit;
   const msg = (level, text) => `<div class="msg ${level}">${{ error: '✖ ', warn: '▲ ', good: '✔ ' }[level] || ''}${esc(text)}</div>`;
   const splitList = s => s.split(',').map(x => x.trim()).filter(Boolean);
@@ -38,9 +38,7 @@
         rec.warnings.map(w => msg('warn', w)).join('') +
         `<h3>ANOVA you will get</h3>${skeletonTable(rec.spec)}`;
     }
-    $('results').innerHTML = '';
-    $('scenario').innerHTML = rec.ok ? DOE.scenarios(rec.spec).map(x => `<option value="${x.id}">${esc(x.title)}</option>`).join('') : '';
-    $('run').disabled = !rec.ok;
+    state.cost = null;
     renderLayout();
     renderKit();
   }
@@ -111,6 +109,7 @@
     const ok = rec && rec.ok;
     $('rerandom').disabled = !ok;
     $('rotate').disabled = !ok || !(rec.spec.type === 'RBD' || rec.spec.type === 'SPLIT_RBD');
+    $('whatif').innerHTML = '';
     if (!ok) { $('field').innerHTML = ''; $('verdict').innerHTML = msg('error', 'Finish step 1 first.'); return; }
     const spec = rec.spec, lay = state.layout;
     const { na, nb } = DOE.dims(spec);
@@ -119,9 +118,11 @@
     if (wrongDir) issues.unshift({ level: 'error', cells: [], text: `The blocks run along the gradient. Each block now contains both ends of it, so ${unit()}s inside a block are not alike and blocking removes nothing. Place blocks across the gradient.` });
     const bad = new Set(issues.flatMap(i => i.cells));
     $('verdict').innerHTML = issues.length
-      ? issues.slice(0, 6).map(i => msg(i.level, i.text)).join('')
+      ? issues.slice(0, 6).map((i, k) => msg(i.level, i.text) + (wrongDir && k === 0 ? '<p><button class="primary" data-cost="wrongBlocks">What does this cost me?</button></p>' : '')).join('')
       : msg('good', `This layout satisfies the rules of a ${DOE.designTitle(spec)}.${state.edited ? ' You have edited it by hand, so it is no longer the random allocation: use “New randomisation” before using it.' : ''}`);
     $('field').innerHTML = fieldSVG(spec, lay, { bad, gradient: spec.gradient, drag: true, blocksWrong: wrongDir });
+    $('whatif').innerHTML = '<span class="hint">Why do the rules matter? See what happens if:</span>' +
+      DOE.scenarios(spec).map(x => `<button data-cost="${x.id}">${esc(x.title)}</button>`).join('');
   }
 
   let dragFrom = null;
@@ -160,43 +161,131 @@
     renderKit();
   };
 
-  // ---------- tab 3 ----------
+  // ---------- cost of a mistake ----------
   const pct = v => `${(100 * v).toFixed(1)}%`;
   function bars(rows, a, b, wrongTitle, refLine) {
     return rows.map(r => [['Correct', r[a], 'var(--s1)'], [wrongTitle, r[b], 'var(--s2)']].map(([name, v, c], i) =>
       `<div class="row" title="${esc(`${r.name}, ${name}: ${pct(v)}`)}"><span>${i === 0 ? `<b>${esc(r.name)}</b>` : ''}</span><div class="track">${refLine ? '<div class="ref"></div>' : ''}<div class="fill" style="width:${100 * v}%;background:${c}"></div></div><span>${pct(v)}</span></div>`).join('')).join('<div style="height:8px"></div>');
   }
 
-  function verdictText(rows) {
-    return rows.map(r => {
-      const notes = [];
-      if (r.fpWrong > 0.075) notes.push(msg('error', `${r.name}: the wrong version reports a difference that does not exist ${pct(r.fpWrong)} of the time, against ${pct(r.fpRight)} when correct.`));
-      else if (r.powRight - r.powWrong > 0.05) notes.push(msg('warn', `${r.name}: the wrong version misses a real effect more often (detected ${pct(r.powWrong)} against ${pct(r.powRight)}).`));
-      else if (r.fpWrong < 0.025) notes.push(msg('warn', `${r.name}: the wrong version is too strict (false alarms ${pct(r.fpWrong)} instead of 5%).`));
-      else notes.push(msg('', `${r.name}: little difference at these settings.`));
-      return notes.join('');
-    }).join('');
+  const MISTAKES = {
+    splitAsFactorial: 'Your split plot is analysed as an ordinary factorial, with one error term',
+    wrongBlocks: 'Your blocks run along the gradient instead of across it',
+    ignoreBlocks: 'You leave the blocks out of the analysis',
+    ignoreColumns: 'You leave the column blocking out of the analysis',
+    pseudo: 'You measure 5 samples in each unit and count them as 5 replicates'
+  };
+  const outOf100 = v => (v > 0 && v < 0.005 ? 'fewer than 1' : String(Math.round(100 * v)));
+  function squares(v, colour, title) {
+    const n = Math.round(100 * v);
+    return `<figure><figcaption>${title}</figcaption><div class="waffle" role="img" aria-label="${n} of 100">` +
+      Array.from({ length: 100 }, (_, i) => `<i${i < n ? ` style="background:${colour}"` : ''}></i>`).join('') +
+      `</div><b>${outOf100(v)} of 100</b></figure>`;
   }
 
-  $('run').onclick = () => {
-    $('results').innerHTML = '<p>Running…</p>';
-    setTimeout(() => {
-      const rows = DOE.simulate(state.rec.spec, $('scenario').value, {
-        gradient: Number($('sgrad').value), mainSD: Number($('smain').value), effect: Number($('seffect').value), nsim: 5000
+  function story(rows) {
+    const h = DOE.headline(rows), r = h.row;
+    const names = state.cost.spec.factors.map(f => f.name);
+    const both = h.row.key === 'AB';
+    const diff = $('diff').value, usual = $('usual').value;
+    let intro, right, wrong, a, b;
+    if (h.kind === 'falseAlarm') {
+      intro = both
+        ? `Suppose ${esc(names[0])} and ${esc(names[1])} do <b>not</b> interact at all, and 100 researchers each run this trial.`
+        : `Suppose ${esc(r.name)} has <b>no effect at all</b>, and 100 researchers each run this trial.`;
+      right = `Analysed correctly, about <b>${outOf100(r.fpRight)}</b> would wrongly report an effect.`;
+      wrong = `With this mistake, about <b>${outOf100(r.fpWrong)}</b> would.`;
+      [a, b] = [r.fpRight, r.fpWrong];
+    } else {
+      intro = both
+        ? `Suppose ${esc(names[0])} and ${esc(names[1])} <b>really do interact</b>, and 100 researchers each run this trial.`
+        : `Suppose one level of ${esc(r.name)} <b>really is different</b> from the others${state.cost.custom ? '' : ` (by ${esc(diff)} on a usual value of ${esc(usual)})`}, and 100 researchers each run this trial.`;
+      right = `Done correctly, about <b>${outOf100(r.powRight)}</b> detect it.`;
+      wrong = h.kind === 'missed' ? `With this mistake, only about <b>${outOf100(r.powWrong)}</b> do.`
+        : `With this mistake, about <b>${outOf100(r.powWrong)}</b> do. At these values the mistake changes little.`;
+      [a, b] = [r.powRight, r.powWrong];
+    }
+    const others = rows.filter(x => x !== r).map(x => x.fpWrong > 0.075
+      ? `<li>${esc(x.name)}: false reports rise from ${outOf100(x.fpRight)} to ${outOf100(x.fpWrong)} in 100.</li>`
+      : `<li>${esc(x.name)}: a real effect is detected by ${outOf100(x.powWrong)} in 100 instead of ${outOf100(x.powRight)}.</li>`).join('');
+    const assumed = state.cost.scenario === 'splitAsFactorial' || state.cost.spec.type.startsWith('SPLIT')
+      ? ' Main plots are assumed to vary among themselves about as much again as the small units inside them.' : '';
+    return `<div class="card"><p>${intro}</p><p>${right}<br>${wrong}</p>` +
+      `<div class="waffles">${squares(a, 'var(--s1)', 'Correct')}${squares(b, 'var(--s2)', 'With the mistake')}</div>` +
+      (others ? `<p>The other comparisons:</p><ul>${others}</ul>` : '') +
+      `</div><p class="hint">These are simulated trials like yours, not your data, so read the numbers as typical values and not as the error in your own results.${assumed}</p>`;
+  }
+
+  let costTimer = null;
+  function runCost() {
+    clearTimeout(costTimer);
+    const c = state.cost;
+    if (!c) return;
+    $('story').innerHTML = '<p>Working it out…</p>';
+    $('results').innerHTML = '';
+    costTimer = setTimeout(() => {
+      // with samples, the CV refers to unit means, which also carry sampling noise
+      const scale = c.scenario === 'pseudo' ? Math.sqrt(1.2) : 1;
+      const rows = DOE.simulate(c.spec, c.scenario, {
+        gradient: Number($('sgrad').value), mainSD: Number($('smain').value), effect: Number($('seffect').value) * scale, nsim: 5000
       });
       const legend = '<div><span class="key" style="background:var(--s1);margin-left:0"></span>Correct<span class="key" style="background:var(--s2)"></span>With the mistake</div>';
-      $('results').innerHTML = verdictText(rows) +
+      $('story').innerHTML = story(rows);
+      $('results').innerHTML =
         `<div class="chart"><h2>False alarms: “significant” when there is no effect (dashed line = 5%)</h2>${legend}${bars(rows, 'fpRight', 'fpWrong', 'With the mistake', true)}</div>` +
         `<div class="chart"><h2>Power: a real effect is detected</h2>${legend}${bars(rows, 'powRight', 'powWrong', 'With the mistake', false)}</div>` +
         '<p class="hint">5000 simulated experiments with a fixed random seed. A rate near 5% carries a simulation error of about ±0.6 percentage points.</p>';
-    }, 30);
-  };
-  document.querySelectorAll('input[type=range]').forEach(r => {
-    const show = () => { r.nextElementSibling.textContent = r.value; };
-    r.addEventListener('input', () => { show(); $('results').innerHTML = ''; });
-    show();
+    }, 250);
+  }
+
+  const showSliders = () => document.querySelectorAll('input[type=range]').forEach(r => { r.nextElementSibling.textContent = r.value; });
+
+  /* Plain answers set the sliders, which are the single source for the simulation. */
+  function fromPlain() {
+    const d = DOE.effectSize(Number($('usual').value), Number($('diff').value), Number($('cv').value));
+    if (d === null) {
+      clearTimeout(costTimer);
+      $('story').innerHTML = msg('error', 'Enter numbers above zero for the usual value, the difference and the CV%.');
+      $('results').innerHTML = '';
+      return;
+    }
+    state.cost.custom = false;
+    $('seffect').value = Math.min(6, Math.max(0.1, d));
+    $('sgrad').value = $('uneven').value;
+    showSliders();
+    runCost();
+  }
+
+  const usesGradient = id => ['wrongBlocks', 'ignoreBlocks', 'ignoreColumns'].includes(id);
+  function setScenario(id) {
+    state.cost.scenario = id;
+    $('scenario').value = id;
+    $('ctitle').textContent = MISTAKES[id];
+    $('unevenbox').style.display = usesGradient(id) ? '' : 'none';
+  }
+  function openCost(spec, id, from) {
+    state.cost = { spec, scenario: id, from };
+    $('scenario').innerHTML = DOE.scenarios(spec).map(x => `<option value="${x.id}">${esc(x.title)}</option>`).join('');
+    setScenario(id);
+    showTab('cost');
+    window.scrollTo(0, 0);
+    fromPlain();
+  }
+  $('back').onclick = () => showTab(state.cost ? state.cost.from : 'layout');
+  ['usual', 'diff', 'cv', 'uneven'].forEach(id => $(id).addEventListener('input', () => { if (state.cost) fromPlain(); }));
+  document.querySelectorAll('input[type=range]').forEach(r => r.addEventListener('input', () => {
+    showSliders();
+    if (state.cost) { state.cost.custom = true; runCost(); }
+  }));
+  $('scenario').onchange = () => { setScenario($('scenario').value); runCost(); };
+  showSliders();
+  ['verdict', 'whatif'].forEach(id => $(id).addEventListener('click', e => {
+    const b = e.target.closest('button[data-cost]');
+    if (b) openCost(state.rec.spec, b.dataset.cost, 'layout');
+  }));
+  $('cverdict').addEventListener('click', e => {
+    if (e.target.closest('button[data-cost]') && state.claimed) openCost(state.claimed, 'splitAsFactorial', 'check');
   });
-  $('scenario').onchange = () => { $('results').innerHTML = ''; };
 
   // ---------- tab 4 ----------
   const EXAMPLE = 'N0:V1, N0:V3, N0:V2, N40:V2, N40:V1, N40:V3, N80:V3, N80:V1, N80:V2\n' +
@@ -209,8 +298,16 @@
     const na = g.factors[0].levels.length, nb = g.factors[1] ? g.factors[1].levels.length : 1;
     const issues = DOE.checkLayout(g.plots, claim, dir, na, nb);
     const hasError = issues.some(i => i.level === 'error');
+    // rebuild the pasted trial as the split plot it appears to be, if its blocks are complete
+    const split = issues.find(i => i.code === 'looksSplit');
+    const complete = !issues.some(i => i.level === 'error' && !i.code);
+    state.claimed = split && complete ? {
+      type: 'SPLIT_RBD', gradient: 'x', r: dir === 'columns' ? g.cols : g.rows,
+      factors: split.factor === 0 ? g.factors : [g.factors[1], g.factors[0]]
+    } : null;
     $('cverdict').innerHTML = (hasError ? '' : msg('good', 'No structural fault found for the design you named.')) +
-      issues.slice(0, 8).map(i => msg(i.level, i.text)).join('') +
+      issues.slice(0, 8).map(i => msg(i.level, i.text) +
+        (i.code === 'looksSplit' && state.claimed ? '<p><button class="primary" data-cost="splitAsFactorial">What does this cost me?</button></p>' : '')).join('') +
       '<p class="hint">A picture cannot show how treatments were allocated or applied. The design is defined by the randomisation you actually carried out.</p>';
     const blocked = claim === 'RBD' || claim === 'SPLIT_RBD';
     const plots = g.plots.map(p => Object.assign({}, p, { block: blocked ? (dir === 'columns' ? p.col : p.row) : null, main: null }));
@@ -267,18 +364,19 @@
 
   // ---------- wiring ----------
   function showTab(name) {
-    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    const tab = name === 'cost' && state.cost ? state.cost.from : name;
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === name));
   }
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
   $('form').addEventListener('input', update);
   update();
 
-  // lets a tab be linked directly, for example index.html#cost
+  // lets a screen be linked directly, for example index.html#check
   const hash = location.hash.slice(1);
   if ($(hash) && $(hash).tagName === 'SECTION') {
     showTab(hash);
-    if (hash === 'cost') $('run').click();
+    if (hash === 'cost' && state.rec.ok) openCost(state.rec.spec, DOE.scenarios(state.rec.spec)[0].id, 'layout');
     if (hash === 'check') $('example').click();
   }
 })();

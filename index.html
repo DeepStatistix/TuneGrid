@@ -13,9 +13,8 @@
   <nav id="tabs">
     <button data-tab="describe" class="on">1. Your situation</button>
     <button data-tab="layout">2. Layout</button>
-    <button data-tab="cost">3. Cost of being wrong</button>
-    <button data-tab="check">4. Check my layout</button>
-    <button data-tab="kit">5. Field kit</button>
+    <button data-tab="check">3. Check my layout</button>
+    <button data-tab="kit">4. Field kit</button>
   </nav>
 </header>
 
@@ -70,19 +69,40 @@
     </div>
     <div id="verdict"></div>
     <div id="field" class="card scroll"></div>
+    <div id="whatif" class="bar"></div>
   </section>
 
   <section id="cost">
-    <p>The computer runs your design thousands of times, once analysed correctly and once with a mistake. With no real effect, a sound test says “significant” about 5% of the time. These are simulated data, not your data.</p>
-    <div class="bar">
-      <label>Mistake <select id="scenario"></select></label>
-      <label>Gradient strength <input id="sgrad" type="range" min="0" max="6" step="0.5" value="3"><output></output></label>
-      <label>Main-plot noise <input id="smain" type="range" min="0" max="3" step="0.25" value="1"><output></output></label>
-      <label>True effect size <input id="seffect" type="range" min="0.5" max="3" step="0.25" value="1.5"><output></output></label>
-      <button id="run" class="primary">Run simulation</button>
-    </div>
-    <p class="hint">Sizes are in multiples of the ordinary <span class="unit">plot</span>-to-<span class="unit">plot</span> standard deviation.</p>
-    <div id="results"></div>
+    <div class="bar"><button id="back">← Back</button></div>
+    <h2 id="ctitle"></h2>
+    <fieldset id="plain">
+      <legend>Make it about your trial (optional, example values are filled in)</legend>
+      <div class="bar">
+        <label>Your usual value, e.g. yield <input id="usual" type="number" min="0" step="any" value="40"></label>
+        <label>Difference that would matter to you <input id="diff" type="number" min="0" step="any" value="6"></label>
+        <label>Usual CV% in trials like yours <input id="cv" type="number" min="1" max="60" step="any" value="10"></label>
+        <label id="unevenbox">How uneven is the site?
+          <select id="uneven">
+            <option value="1.5">Slightly</option>
+            <option value="3" selected>Moderately</option>
+            <option value="6">Very</option>
+          </select>
+        </label>
+      </div>
+      <small>Not sure about CV%? Leave it at 10. It is printed under most ANOVA tables from earlier trials.</small>
+    </fieldset>
+    <div id="story"></div>
+    <details>
+      <summary>Advanced (for statisticians)</summary>
+      <p class="hint">Sizes are in multiples of the plot-to-plot error standard deviation. Moving a slider overrides the answers above until you change them again.</p>
+      <div class="bar">
+        <label>Mistake <select id="scenario"></select></label>
+        <label>Gradient strength <input id="sgrad" type="range" min="0" max="6" step="0.5" value="3"><output></output></label>
+        <label>Main-plot noise <input id="smain" type="range" min="0" max="3" step="0.25" value="1"><output></output></label>
+        <label>True effect size <input id="seffect" type="range" min="0.1" max="6" step="0.05" value="1.5"><output></output></label>
+      </div>
+      <div id="results"></div>
+    </details>
   </section>
 
   <section id="check">
